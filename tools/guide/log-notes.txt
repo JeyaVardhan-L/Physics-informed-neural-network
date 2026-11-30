@@ -101,3 +101,32 @@ The built pages. This entry can't list itself with a hash until the next build, 
 
 == Correct what the create_graph exercise shows
 Running the exercise showed three failures of two kinds. The route had described one of them.
+
+== Add a spring that stiffens, with no formula
+The ledger named this as the honest next step. One term, `beta x^3`, and the closed form is gone, so the truth comes from fourth-order Runge-Kutta and the classical yardstick becomes a shooting method.
+
+Shooting was slow at first: three seconds a fit, because RK4 on 0-d arrays pays NumPy's overhead at every step. Plain floats in the loop and reusing the accepted trial's integration made it several times faster.
+
+$ python -m pytest tests/test_nonlinear.py -q
+
+== Carry a cubic term through the residual and the search
+`beta` defaults to 0 everywhere, so the linear results are unchanged to the last bit. The inverse search can now also train beta, starting from a linear spring.
+
+== Run six methods on the stiffening spring
+The network, the weights and the optimiser are the ones fixed on the linear spring. beta = 300 was chosen from the truth alone: it is the size at which the linear formula stops being useful.
+
+$ python -m experiments.nonlinear
+
+== Record the nonlinear results
+Three files: the ten-seed comparison, the sweep over beta, and the search for c, k and beta.
+
+== Write the chapter on the stiffening spring
+A new chapter 10, three figures that draw the recorded runs, notes on the new source, and new questions. The route, the ledger and the README follow.
+
+$ python -m tools.guide.build
+
+== Serve the guide at pinn.runs-on.dev
+A CNAME file in the published folder. The DNS record points the name at GitHub Pages.
+
+== Publish the chapter on the stiffening spring
+The built pages, with the new chapter and the renumbered ones after it.

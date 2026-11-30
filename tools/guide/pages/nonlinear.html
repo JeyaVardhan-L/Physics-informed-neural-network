@@ -1,0 +1,95 @@
+title: A spring with no formula
+short: Nonlinear
+hint: the shortcut disappears
+lede: Add one cube to the law. The formula is gone, the classical shortcut fails, and the PINN changes by one term.
+---
+<div class="prose">
+<p>Every chapter so far had an unfair advantage built in. The spring's motion has a formula, and least squares used it to beat the PINN in both time and accuracy. The <a href="ledger.html">ledger</a> called this the weakest part of the project. This chapter removes the advantage.</p>
+<p>Real springs stiffen when they are stretched far. The simplest law that does this adds one term:</p>
+<div class="eq">m x&Prime; + c x&prime; + k x + &beta; x&sup3; = 0</div>
+<p>This is the <b>Duffing oscillator</b>. With &beta; = 0 it is the spring of chapter 2. With &beta; = {{fix0 nonlinear.beta}} the cube adds {{fix0 nonlinear.beta}} N/m of pull at x = 1, more than doubling the stiffness at the start. Big swings are now faster than small ones, so the period changes as the motion decays, and no formula for x(t) exists. <a class="srclink" href="source.html#pinn/nonlinear.py@class Duffing:">the spring</a></p>
+</div>
+<figure class="fig" data-fig="duffing">
+<!--fig-->
+<figcaption><b>Same start, different law</b> Both springs start at rest at x = 1 with the same m, c and k. The stiffening one swings faster while the swing is large and drifts out of step with the linear one.</figcaption>
+</figure>
+<div class="prose">
+<h3>What had to change</h3>
+<p><b>The truth.</b> With no formula, the true motion comes from fourth-order Runge-Kutta with a step of 0.2 ms. There is nothing to compare it with directly, so <a class="srclink" href="source.html#tests/test_nonlinear.py@def test_without_the_cube_it_is_the_linear_spring">the tests</a> check what must hold anyway: with &beta; = 0 it reproduces the formula, friction only removes energy, without friction energy is kept, and halving the step changes nothing that matters.</p>
+<p><b>The yardstick.</b> Least squares needed a formula that is linear in two unknowns. Now the integrator is the model and the unknowns are where it starts, x(0) and x&prime;(0). Guess them, integrate, compare with the dots, correct the guess. This is the <b>shooting method</b>. The correction uses Gauss-Newton, and its Jacobian, how the curve moves when the start moves, comes from integrating the <b>variational equations</b> alongside the motion. <a class="srclink" href="source.html#pinn/nonlinear.py@def shoot">shoot</a></p>
+<p><b>The noise floor.</b> Near the true start, a small change of start moves the curve linearly, with those same sensitivities as the matrix. The covariance formula of chapter 7 then applies again with the sensitivities in place of the two basis curves. For a nonlinear model this is the <b>Cram&eacute;r-Rao bound</b>. It is {{sci nonlinear.noise_floor}} here, about {{fix1 nonlinear.floor_ratio}} times the floor of the linear spring, because a stiffer, faster swing is harder to extrapolate.</p>
+<p><b>The PINN.</b> One term in the residual, <code>+ beta * x**3</code>. The network, the weight of 10, the 60 points, Adam then L-BFGS: all as fixed on the linear spring, and none of it retuned. <a class="srclink" href="source.html#pinn/losses.py@return (m * a + c * v + k * x + beta * x**3) / k">the residual</a></p>
+</div>
+<figure class="fig" data-fig="nonlinear">
+<!--fig-->
+<figcaption><b>Six answers to the same question</b> Pick a method, then switch seeds. The numbers below the plot cover all ten seeds.</figcaption>
+</figure>
+<div class="prose">
+<div class="tablewrap"><table>
+<thead><tr><th>Method</th><th class="num">Median</th><th class="num">Best</th><th class="num">Worst</th></tr></thead>
+<tbody>
+<tr><td>Plain net</td><td class="num">{{sci nonlinear.mse.plain}}</td><td class="num">{{sci nonlinear.mse.plain.min}}</td><td class="num">{{sci nonlinear.mse.plain.max}}</td></tr>
+<tr><td>Linear formula, least squares</td><td class="num">{{sci nonlinear.mse.linear_ls}}</td><td class="num">{{sci nonlinear.mse.linear_ls.min}}</td><td class="num">{{sci nonlinear.mse.linear_ls.max}}</td></tr>
+<tr><td>Always zero</td><td class="num">{{sci nonlinear.mse.zero}}</td><td class="num">same</td><td class="num">same</td></tr>
+<tr><td>PINN told the linear law</td><td class="num">{{sci nonlinear.mse.pinn_linear}}</td><td class="num">{{sci nonlinear.mse.pinn_linear.min}}</td><td class="num">{{sci nonlinear.mse.pinn_linear.max}}</td></tr>
+<tr><td><b>PINN</b></td><td class="num"><b>{{sci nonlinear.mse.pinn}}</b></td><td class="num">{{sci nonlinear.mse.pinn.min}}</td><td class="num">{{sci nonlinear.mse.pinn.max}}</td></tr>
+<tr><td>Shooting</td><td class="num">{{sci nonlinear.mse.shooting}}</td><td class="num">{{sci nonlinear.mse.shooting.min}}</td><td class="num">{{sci nonlinear.mse.shooting.max}}</td></tr>
+</tbody></table></div>
+<p class="small">Mean squared error on 0.3 to 1 s, ten seeds, &beta; = {{fix0 nonlinear.beta}}. Noise floor {{sci nonlinear.noise_floor}}.</p>
+<h3>What the table says</h3>
+<p><b>The shortcut is now worse than nothing.</b> The linear formula fitted to the same ten dots scores {{sci nonlinear.mse.linear_ls}}. Answering zero scores {{sci nonlinear.mse.zero}}. Least squares still finds the best linear spring through the dots, and the best linear spring is the wrong one: it starts in step and drifts out of phase.</p>
+<p><b>The PINN and shooting are level.</b> The PINN's median is {{sci nonlinear.mse.pinn}} and shooting's is {{sci nonlinear.mse.shooting}}, a ratio of {{fix2 nonlinear.vs_shooting}}. Seed by seed the ratio runs from {{fix2 nonlinear.ratio_min}} to {{fix1 nonlinear.ratio_max}}, and the PINN is ahead on {{fix0 nonlinear.pinn_wins}} seeds of 10. On the linear spring it was {{fix1 headline.vs_floor}} times behind least squares. With ten seeds, "level" is the most that can be said, and it is the claim worth making: an unchanged network, given one more term, matched the classical method once the classical method lost its formula.</p>
+<p><b>Shooting is still faster.</b> A shooting fit takes about a second, most of it a Runge-Kutta loop in plain Python. A PINN takes about {{fix0 nonlinear.seconds.pinn}} seconds. The PINN's advantage is in what had to be written, not in what it costs to run: one term in a loss, against an integrator, its variational equations and a Gauss-Newton loop.</p>
+<p><b>A wrong law still shows itself.</b> Told the linear law, the PINN gets {{sci nonlinear.mse.pinn_linear}}, close to the linear formula, because it was asked for a linear spring and found one. Its data loss gives it away, as chapter 8 said it would: {{sci nonlinear.data_loss.pinn_linear}}, about 300 times the noise variance of 10<sup>&minus;4</sup>, against {{sci nonlinear.data_loss.pinn}} with the right law.</p>
+<p><b>The plain net</b> scores {{sci nonlinear.mse.plain}}. It never knew about springs, so the cube changes nothing for it.</p>
+<h3>A second loophole</h3>
+<p>Nine of the ten PINN runs have a dense residual within a factor of a few of their training residual. Seed {{fix0 nonlinear.cheat.seed}} reports a physics loss of {{sci nonlinear.cheat.physics_loss}} at its 60 points and {{sci nonlinear.cheat.dense_residual}} at 2,000.</p>
+<p>Its future is fine, at {{sci nonlinear.cheat.mse}}. The broken stretch is the first 10 ms. Noise put that seed's first dot 2&sigma; high and its second 2.6&sigma; low. The network starts at 1.02 to reach the first dot and then falls steeply to rejoin the true motion, and it does that between t = 0 and the first collocation point after it, at 17 ms. It is the loophole of chapter 8 again, used to chase a noisy dot instead of to escape the equation.</p>
+<p>The dense residual was added to catch the first loophole. It caught this one without any change, which is the argument for measuring it on every run.</p>
+</div>
+<h2 class="measure">How much cube?</h2>
+<div class="prose">
+<p>&beta; = {{fix0 nonlinear.beta}} was chosen from the truth alone, before any network was trained on it. The sweep checks how far the conclusion depends on that choice: five sizes of cube, three seeds each, from none to ten times the headline value.</p>
+</div>
+<figure class="fig" data-fig="sweep">
+<!--fig-->
+<figcaption><b>Turn the cube up</b> The faint curve is the linear formula's best fit to the same dots. Watch it peel away from the truth as &beta; grows.</figcaption>
+</figure>
+<div class="prose">
+<div class="tablewrap"><table>
+<thead><tr><th>&beta;</th><th class="num">PINN, residual / k</th><th class="num">PINN, residual / (k + &beta;)</th><th class="num">Shooting</th><th class="num">Linear formula</th><th class="num">Noise floor</th></tr></thead>
+<tbody>
+<tr><td>0</td><td class="num">{{sci sweep.0.pinn}}</td><td class="num">{{sci sweep.0.pinn_scaled}}</td><td class="num">{{sci sweep.0.shooting}}</td><td class="num">{{sci sweep.0.linear_ls}}</td><td class="num">{{sci sweep.floor.0.0}}</td></tr>
+<tr><td>100</td><td class="num">{{sci sweep.100.pinn}}</td><td class="num">{{sci sweep.100.pinn_scaled}}</td><td class="num">{{sci sweep.100.shooting}}</td><td class="num">{{sci sweep.100.linear_ls}}</td><td class="num">{{sci sweep.floor.100.0}}</td></tr>
+<tr><td>300</td><td class="num">{{sci sweep.300.pinn}}</td><td class="num">{{sci sweep.300.pinn_scaled}}</td><td class="num">{{sci sweep.300.shooting}}</td><td class="num">{{sci sweep.300.linear_ls}}</td><td class="num">{{sci sweep.floor.300.0}}</td></tr>
+<tr><td>1000</td><td class="num">{{sci sweep.1000.pinn}}</td><td class="num">{{sci sweep.1000.pinn_scaled}}</td><td class="num">{{sci sweep.1000.shooting}}</td><td class="num">{{sci sweep.1000.linear_ls}}</td><td class="num">{{sci sweep.floor.1000.0}}</td></tr>
+<tr><td>3000</td><td class="num">{{sci sweep.3000.pinn}}</td><td class="num">{{sci sweep.3000.pinn_scaled}}</td><td class="num">{{sci sweep.3000.shooting}}</td><td class="num">{{sci sweep.3000.linear_ls}}</td><td class="num">{{sci sweep.floor.3000.0}}</td></tr>
+</tbody></table></div>
+<p class="small">Median future error of three seeds.</p>
+<p><b>Up to &beta; = 300</b> the PINN is level with shooting and the linear formula gets steadily worse. Already at &beta; = 100 it is {{int sweep_lin_100}} times worse than shooting.</p>
+<p><b>At &beta; = 1000 the PINN falls behind</b>, to {{sci sweep.1000.pinn}}. Its loss is honest about it: {{sci sweep.1000.pinn.physics_loss}} at the 60 points and {{sci sweep.1000.pinn.dense_residual}} densely. Training simply hasn't finished.</p>
+<p><b>At &beta; = 3000 it collapses</b>, to {{sci sweep.3000.pinn}}, about what answering zero scores. The curve doesn't even pass through the dots. This is the failure from chapter 5's weight figure, arriving by a different road. The residual is divided by k, which made it a displacement for the linear spring. At x = 1 the stiffness is now k + &beta;, fourteen times larger, so the physics term is about 200 times louder than it was meant to be, and the dots are drowned out.</p>
+<h3>One fix, decided in advance</h3>
+<p>The rule that made the residual a displacement says to divide by the largest stiffness, k + &beta;, instead. That is one formula, not a tuned number, and the third column applies it to every spring in the sweep. <a class="srclink" href="source.html#experiments/nonlinear.py@elif method == &quot;pinn_scaled&quot;:">the rescaled run</a></p>
+<p>At &beta; = 1000 it brings the PINN back level with shooting, at {{sci sweep.1000.pinn_scaled}}. Below that it changes little. At &beta; = 3000 the dots are fitted again, but the future still fails, at {{sci sweep.3000.pinn_scaled}}. The training residual is {{sci sweep.3000.pinn_scaled.physics_loss}} and the dense one {{sci sweep.3000.pinn_scaled.dense_residual}}. The swing now starts near &omega; = 57, which is chapter 8's fast spring, and 60 points are again too few to stop the network cheating between them. Chapter 8's remedy, more points and sine features, is the next thing to try. It hasn't been run here.</p>
+<p>So the PINN handles the cube until the cube makes the spring fast, and from there on it fails in the ways the earlier chapters already measured. Each failure shows up in a number that is recorded on every run.</p>
+</div>
+<h2 class="measure">Finding the cube</h2>
+<div class="prose">
+<p>The search of chapter 9 takes one more trainable number. &beta; starts at 0, so the search begins by assuming the spring is linear, and the dots have to talk it out of that. &beta; is trained as itself rather than as a logarithm, so that it could stay at zero if the dots said so. <a class="srclink" href="source.html#pinn/inverse.py@beta_100 = torch.tensor">the third parameter</a></p>
+</div>
+<figure class="fig" data-fig="findbeta">
+<!--fig-->
+<figcaption><b>Talking it out of linear</b> The estimate of &beta; during training, seed 0. Compare noise levels.</figcaption>
+</figure>
+<div class="prose">
+<p><b>With perfect dots, the PINN misses.</b> It returns k between {{fix0 findlaw.pinn.0.0.k.min}} and {{fix0 findlaw.pinn.0.0.k.max}} and &beta; between {{fix0 findlaw.pinn.0.0.beta.min}} and {{fix0 findlaw.pinn.0.0.beta.max}}, against 225 and {{fix0 nonlinear.beta}}. Its future error is between {{sci findlaw.pinn.0.0.mse.min}} and {{sci findlaw.pinn.0.0.mse.max}}, a thousand times worse than when the law is given.</p>
+<p>To tell whether the dots or the PINN are at fault, the classical inverse fits all five unknowns at once, x(0), x&prime;(0), c, k and &beta;, by Levenberg-Marquardt from the same poor guesses. <a class="srclink" href="source.html#pinn/nonlinear.py@def fit_law">fit_law</a> On perfect dots it lands on the truth to every printed digit. The information is in the dots, and the PINN didn't get it out.</p>
+<p><b>Why it stops short.</b> The bound from chapter 7, extended to all five unknowns, gives at 1% noise a spread of &plusmn;{{fix0 findlaw.sd.k}} for k and &plusmn;{{fix0 findlaw.sd.beta}} for &beta;, with a correlation of {{fix3 findlaw.corr_k_beta}}. The dots see one combination well, k + {{fix2 findlaw.slope}}&thinsp;&beta;, which is roughly the average stiffness over the swings in the first 0.3 s. They hardly see the other. Every PINN answer has that combination between {{fix0 findlaw.pinn.0.0.combo.min}} and {{fix0 findlaw.pinn.0.0.combo.max}}, against a true {{fix0 findlaw.truth_combo}}. It found the direction the data sees and drifted along the one it doesn't, because along that line the curve barely changes and the loss gives almost no push.</p>
+<p><b>With 1% noise, both methods miss in the same way.</b> The classical fit returns k from {{fix0 findlaw.fit_law.0.01.k.min}} to {{fix0 findlaw.fit_law.0.01.k.max}} and &beta; from {{fix0 findlaw.fit_law.0.01.beta.min}} to {{fix0 findlaw.fit_law.0.01.beta.max}}. The PINN returns k from {{fix0 findlaw.pinn.0.01.k.min}} to {{fix0 findlaw.pinn.0.01.k.max}} and &beta; from {{fix0 findlaw.pinn.0.01.beta.min}} to {{fix0 findlaw.pinn.0.01.beta.max}}. Both keep the combination within a few units of the truth. Here the limit is the data. Ten dots in 0.3 s can say how stiff the spring is, and with noise they can't say how much of that stiffness comes from the cube.</p>
+<p>Chapter 9 found c harder to pin down than k because friction barely shows in 0.3 s. This is the same lesson, sharper: report the combination the data determines, and the spread along the one it doesn't.</p>
+</div>
+<div class="qa">
+<div class="row"><span class="lab">IN:</span><span class="q">Does a PINN still work when there is no formula?</span></div>
+<div class="row"><span class="lab">OUT:</span><div class="a"><p>On a Duffing oscillator, which has no closed form, an unchanged PINN with one extra term in the residual matched a shooting method, the classical answer, over ten seeds: {{sci nonlinear.mse.pinn}} against {{sci nonlinear.mse.shooting}}. The least-squares shortcut I had used on the linear spring became worse than predicting zero. Two caveats. The residual's scaling has to follow the stiffness, or a strong cube drowns out the data. And when I also asked it to find the cube's coefficient, the dots determined only one combination of k and &beta;. With perfect data a classical fit recovered both and the PINN didn't, so I would report that combination and its spread, not the two numbers.</p></div></div>
+</div>

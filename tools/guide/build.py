@@ -23,7 +23,7 @@ BRAND = "Ten Dots"
 
 CHAPTERS = [
     "question", "spring", "network", "derivatives", "loss", "training",
-    "results", "breaks", "inverse", "byhand", "ledger",
+    "results", "breaks", "inverse", "nonlinear", "byhand", "ledger",
 ]
 EXTRAS = ["route", "log"]
 NAV = [("index", "Contents"), ("route", "Route"), ("source", "Source"), ("questions", "Questions"), ("log", "Build log")]
@@ -77,6 +77,40 @@ def numbers(results):
                 data = [r["data_loss"] for r in payload["rows"] if r["method"] == method and "data_loss" in r]
                 if data:
                     table[f"headline.data_loss.{method}"] = statistics.median(data)
+        elif name == "nonlinear":
+            walk("nonlinear", {k: v for k, v in payload.items() if k not in ("rows", "t", "truth", "linear_truth")})
+            m = payload["median_mse"]
+            for method in m:
+                for key in ("mse", "data_loss", "physics_loss", "dense_residual", "seconds"):
+                    values = [r[key] for r in payload["rows"] if r["method"] == method and key in r]
+                    if values:
+                        table[f"nonlinear.{key}.{method}"] = statistics.median(values)
+                        table[f"nonlinear.{key}.{method}.min"] = min(values)
+                        table[f"nonlinear.{key}.{method}.max"] = max(values)
+            # The PINN run whose dense residual most exceeds its training residual.
+            worst = max((r for r in payload["rows"] if r["method"] == "pinn"), key=lambda r: r["dense_residual"] / r["physics_loss"])
+            for key in ("seed", "mse", "physics_loss", "dense_residual", "data_loss"):
+                table[f"nonlinear.cheat.{key}"] = worst[key]
+            table["nonlinear.vs_shooting"] = m["pinn"] / m["shooting"]
+            pinn = {r["seed"]: r["mse"] for r in payload["rows"] if r["method"] == "pinn"}
+            shot = {r["seed"]: r["mse"] for r in payload["rows"] if r["method"] == "shooting"}
+            ratios = [pinn[seed] / shot[seed] for seed in pinn]
+            table["nonlinear.pinn_wins"] = sum(r < 1 for r in ratios)
+            table["nonlinear.ratio_min"], table["nonlinear.ratio_max"] = min(ratios), max(ratios)
+            table["nonlinear.vs_zero"] = m["zero"] / m["pinn"]
+            table["nonlinear.linear_vs_pinn"] = m["linear_ls"] / m["pinn"]
+            table["nonlinear.linear_vs_zero"] = m["linear_ls"] / m["zero"]
+        elif name == "nonlinear_sweep":
+            walk("sweep.floor", payload["floors"])
+            for beta in {r["beta"] for r in payload["rows"]}:
+                for method in {r["method"] for r in payload["rows"]}:
+                    values = [r["mse"] for r in payload["rows"] if r["beta"] == beta and r["method"] == method]
+                    table[f"sweep.{beta:g}.{method}"] = statistics.median(values)
+                    table[f"sweep.{beta:g}.{method}.max"] = max(values)
+                for method in ("pinn", "pinn_scaled"):
+                    for key in ("physics_loss", "dense_residual", "data_loss"):
+                        values = [r[key] for r in payload["rows"] if r["beta"] == beta and r["method"] == method]
+                        table[f"sweep.{beta:g}.{method}.{key}"] = statistics.median(values)
         elif name == "inverse":
             for noise in {r["noise"] for r in payload}:
                 for key in ("c", "k", "mse"):
@@ -84,6 +118,16 @@ def numbers(results):
                     table[f"inverse.{noise}.{key}.min"] = min(values)
                     table[f"inverse.{noise}.{key}.max"] = max(values)
                     table[f"inverse.{noise}.{key}"] = statistics.median(values)
+        elif name == "nonlinear_inverse":
+            walk("findlaw", {k: v for k, v in payload.items() if k != "rows"})
+            rows, slope = payload["rows"], payload["slope"]
+            for row in rows:
+                row = dict(row, combo=row["k"] + slope * row["beta"])
+                for key in ("c", "k", "beta", "mse", "combo"):
+                    name_key = f"findlaw.{row['method']}.{row['noise']}.{key}"
+                    table[f"{name_key}.min"] = min(table.get(f"{name_key}.min", row[key]), row[key])
+                    table[f"{name_key}.max"] = max(table.get(f"{name_key}.max", row[key]), row[key])
+            table["findlaw.truth_combo"] = 225.0 + slope * 300.0
         else:
             rows = payload["rows"] if isinstance(payload, dict) else payload
             short = name.replace("ablation_", "")
@@ -93,6 +137,10 @@ def numbers(results):
                     table[f"{short}.{setting}.{key}"] = statistics.median(values)
                     table[f"{short}.{setting}.{key}.max"] = max(values)
                     table[f"{short}.{setting}.{key}.min"] = min(values)
+    if "sweep.100.linear_ls" in table:
+        table["sweep_lin_100"] = table["sweep.100.linear_ls"] / table["sweep.100.shooting"]
+    if "headline" in results and "nonlinear" in results:
+        table["nonlinear.floor_ratio"] = results["nonlinear"]["noise_floor"] / results["headline"]["noise_floor"]
     return table
 
 
@@ -161,7 +209,7 @@ def shell(name, title, body, scripts=(), repo=""):
 """
 
 
-FIG_SCRIPTS = ("engine.js", "results-data.js", "figkit.js", "figures.js", "figures-results.js")
+FIG_SCRIPTS = ("engine.js", "results-data.js", "figkit.js", "figures.js", "figures-results.js", "figures-nonlinear.js")
 
 
 class FigureNumbers:
