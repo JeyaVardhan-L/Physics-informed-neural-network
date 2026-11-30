@@ -25,10 +25,19 @@ from .train import fit
 class Discovery(Result):
     c: float = 0.0
     k: float = 0.0
+    beta: float = 0.0
     trace: list = field(default_factory=list, repr=False)
 
 
-def discover(data, c_guess=1.0, k_guess=100.0, seed=0, n_collocation=60, weight=10.0, **fit_options):
+def discover(
+    data, c_guess=1.0, k_guess=100.0, beta_guess=None, seed=0, n_collocation=60, weight=10.0, **fit_options
+):
+    """Find c and k, and also beta if beta_guess is given.
+
+    beta is trained as itself, not as a logarithm, so that it can stay at or
+    return to 0. The search can then answer "is the spring linear?" as well as
+    "how stiff is it?". It is stepped in units of 100.
+    """
     net = MLP(t_max=T_END, seed=seed)
     t, x = column(data.t), column(data.x)
     t_col = column(np.linspace(0, T_END, n_collocation))
@@ -38,22 +47,22 @@ def discover(data, c_guess=1.0, k_guess=100.0, seed=0, n_collocation=60, weight=
     # larger than c.
     log_c = torch.tensor(np.log(c_guess), dtype=torch.float64, requires_grad=True)
     log_k = torch.tensor(np.log(k_guess), dtype=torch.float64, requires_grad=True)
+    beta_100 = torch.tensor((beta_guess or 0.0) / 100, dtype=torch.float64, requires_grad=beta_guess is not None)
     trace, calls = [], 0
 
     def terms():
         nonlocal calls
-        c, k = log_c.exp(), log_k.exp()
+        c, k, beta = log_c.exp(), log_k.exp(), 100 * beta_100
         if calls % 50 == 0:
-            trace.append([calls, float(c.detach()), float(k.detach())])
+            trace.append([calls, float(c.detach()), float(k.detach()), float(beta.detach())])
         calls += 1
         pos, vel, acc = derivatives(net, t_col)
         # Scaled by the fixed guess. Dividing by the trainable k would change the
         # loudness of the physics term while k is still being searched for.
-        r = (acc + c * vel + k * pos) / k_guess
+        r = (acc + c * vel + k * pos + beta * pos**3) / k_guess
         return {"data": data_loss(net, t, x), "physics": torch.mean(r**2)}
 
-    history = fit(
-        [*net.parameters(), log_c, log_k], terms, {"data": 1.0, "physics": weight}, **fit_options
-    )
+    found = [log_c, log_k] + ([beta_100] if beta_guess is not None else [])
+    history = fit([*net.parameters(), *found], terms, {"data": 1.0, "physics": weight}, **fit_options)
     c, k = float(log_c.detach().exp()), float(log_k.detach().exp())
-    return Discovery(net, history, c=c, k=k, trace=trace)
+    return Discovery(net, history, c=c, k=k, beta=100 * float(beta_100.detach()), trace=trace)

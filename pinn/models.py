@@ -54,9 +54,10 @@ def train_pinn(
 ):
     """The dots, plus the equation at n_collocation times that have no dots.
 
-    osc is used for m, c and k only. Its x0 and v0, and so the true curve,
-    never reach the loss.
+    osc is used for m, c and k (and beta, if it has one) only. Its x0 and v0,
+    and so the true curve, never reach the loss.
     """
+    beta = getattr(osc, "beta", 0.0)
     net = MLP(
         width=width,
         depth=depth,
@@ -71,7 +72,7 @@ def train_pinn(
         net.parameters(),
         lambda: {
             "data": data_loss(net, t, x),
-            "physics": physics_loss(net, t_col, osc.m, osc.c, osc.k),
+            "physics": physics_loss(net, t_col, osc.m, osc.c, osc.k, beta),
         },
         {"data": 1.0, "physics": weight},
         **fit_options,
@@ -85,7 +86,9 @@ def dense_residual(net, osc, n=2000):
     If this is far above the training value, the network has learned to obey
     the equation only at the points where it is checked.
     """
-    return float(physics_loss(net, column(np.linspace(0, T_END, n)), osc.m, osc.c, osc.k).detach())
+    t = column(np.linspace(0, T_END, n))
+    beta = getattr(osc, "beta", 0.0)
+    return float(physics_loss(net, t, osc.m, osc.c, osc.k, beta).detach())
 
 
 def future_mse(predict, osc):

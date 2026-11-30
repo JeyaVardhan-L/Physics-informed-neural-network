@@ -24,7 +24,7 @@ def job(noise, seed):
     }
     if seed == 0:
         row["curve"] = curve(result.predict)
-        row["trace"] = [[n, round(c, 4), round(k, 3)] for n, c, k in result.trace]
+        row["trace"] = [[n, round(c, 4), round(k, 3)] for n, c, k, _ in result.trace]
     return row
 
 
