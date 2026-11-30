@@ -1,0 +1,33 @@
+@title  Six methods on a nonlinear spring
+@group  Experiments
+@order  25
+
+== """A spring with no formula
+Three parts that can be run separately. The network, the weights and the optimiser are the ones fixed on the linear spring. Nothing was retuned.
+
+== SPRING = Duffing
+The only choice made for this chapter, and it was made from the truth alone, before any training.
+
+== def job
+Six methods share one function, so they see exactly the same dots for a given seed.
+
+== elif method == "pinn_scaled":
+Added after the sweep showed the collapse at beta = 3000. It is the rule from chapter 5, applied to the new stiffness, not a tuned number, and it runs on every spring in the sweep.
+
+== elif method == "pinn_linear":
+The same as chapter 8's wrong-physics ablation, but the error is now a missing term, not a wrong number.
+
+== elif method == "shooting":
+The classical answer when there is no formula.
+
+== row["dense_residual"] = dense_residual(net, spring)
+Measured against the true law even for `pinn_linear`, which was told a different one.
+
+== def sweep
+The same three methods at five sizes of the cube, from none to ten times the headline value.
+
+== def inverse_job
+c and k start from the same poor guesses as chapter 9, and beta starts at 0: the search begins by assuming the spring is linear. The classical fit starts from the same place.
+
+== def inverse():
+The bound is saved with the runs, so the chapter can say which combination of k and beta the dots determine.
