@@ -1,0 +1,44 @@
+@title  A spring with no formula
+@group  Core
+@order  9
+
+== """A spring that stiffens
+One extra term, `beta x^3`, and the closed form of `physics.py` is gone. Nothing else in the network or the loss needs to know.
+
+The classical yardstick has to change too. Least squares needed a formula linear in two constants. Here the integrator itself is the model and the two constants are where it starts.
+
+== STEP = 2e-4
+A test halves the step on the stiffest spring in the sweep and checks that nothing moves by more than 1e-8. The truth must be far more accurate than anything it judges.
+
+== class Duffing:
+Same defaults as `Oscillator`, plus the cube. `beta = 300` means the cube adds 300 N/m of extra pull per square metre of stretch, more than doubling the stiffness at x = 1.
+
+== def linearised
+The same spring with the cube left out. It is used twice: as the "linear shortcut" baseline, and as a deliberately wrong law for the PINN.
+
+== def integrate
+Classical fourth-order Runge-Kutta, with each segment split into equal steps so that it lands exactly on every requested time.
+
+== def rate(x, v, xa, va, xb, vb):
+The last four rows are the **variational equations**: how x and v respond to a nudge in x0 or v0. They come from differentiating the equation once more, which is where `3 * b * x * x` appears. A test checks them against finite differences.
+
+== def shoot
+Gauss-Newton on two numbers. The Jacobian is the sensitivity rows from the integrator, so there is no finite differencing and no step size to tune.
+
+== LAW =
+The classical inverse has five unknowns, and the variational equations above cover only two of them. Finite differences are simpler than three more pairs of equations, and accurate enough for a Jacobian.
+
+== def _law_curve
+`Duffing` refuses a negative beta. The search starts at beta = 0, so a nudge to one side must be allowed to go just below it.
+
+== def fit_law
+The yardstick for chapter 10's search. Same dots, same poor guesses as the PINN. On perfect dots it recovers the law exactly, which proves that the information is there to be found.
+
+== def law_covariance
+The noise floor idea applied to the law itself. Its largest eigenvector is the direction in (c, k, beta) that ten dots can hardly see.
+
+== def _levenberg
+Levenberg-Marquardt: if a full Gauss-Newton step makes the fit worse, lean towards gradient descent and try again. Shooting and `fit_law` share it.
+
+== def expected_future_mse
+The same formula as `classical.expected_future_mse`, with the sensitivities in place of the basis. For a model that is nonlinear in its unknowns this is the Cramér-Rao bound, and a test checks it against simulated fits at small noise.

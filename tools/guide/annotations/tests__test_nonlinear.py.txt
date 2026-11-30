@@ -1,0 +1,30 @@
+@title  Is the nonlinear truth right?
+@group  Tests
+@order  33
+
+== import numpy as np
+There is no formula to check the integrator against, so each test checks something that must hold anyway.
+
+== def test_without_the_cube_it_is_the_linear_spring
+With beta = 0 the integrator must reproduce the closed form of the linear spring.
+
+== def test_friction_only_ever_removes_energy
+The energy now includes the quartic term `beta x^4 / 4`.
+
+== def test_sensitivities_match_finite_differences
+The Jacobian that shooting relies on.
+
+== def test_the_step_is_small_enough
+On the stiffest spring in the sweep, half the step changes nothing that matters.
+
+== def test_the_floor_is_the_average_shooting_error
+The linearised floor is only claimed for small noise, so that is where it is checked.
+
+== def test_the_cube_enters_the_residual
+The residual changes by exactly `beta x^3 / k` and nothing else.
+
+== def test_the_whole_law_is_found_from_perfect_dots
+The test that separates "the data can't tell" from "the PINN didn't find it".
+
+== def test_the_dots_barely_separate_k_from_beta
+The correlation is about -0.997. Recorded here so that a change to the dots or the window that alters it is noticed.
