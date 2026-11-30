@@ -15,8 +15,8 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="topbar"><a class="brand" href="index.html">Ten Dots <span>/ field guide</span></a><nav aria-label="Site"><a href="index.html">Contents</a><a href="route.html">Route</a><a href="source.html">Source</a><a href="questions.html">Questions</a><a href="log.html">Build log</a></nav></header>
 <main id="main" class="page">
-<div class="divider">11 &middot; Ledger</div>
-<header class="chapter-head"><span class="num">Chapter 11</span><h1>The ledger</h1><p class="lede">What went wrong, what is still missing, and what this project does not show.</p></header>
+<div class="divider">12 &middot; Ledger</div>
+<header class="chapter-head"><span class="num">Chapter 12</span><h1>The ledger</h1><p class="lede">What went wrong, what is still missing, and what this project does not show.</p></header>
 <div class="ledger">
 <div><span class="lab fixed">Fixed</span><div><p><b>Building a network changed the global random state.</b> <code>nn.Linear</code> draws default weights that were then overwritten. The weights themselves were right, but every later random number depended on how many networks had been built before it. Found by a test, fixed with <code>skip_init</code>.</p></div></div>
 <div><span class="lab fixed">Fixed</span><div><p><b>Straight lines crashed the second derivative.</b> Their slope is a constant with no graph. The fix returns zeros.</p></div></div>
@@ -27,8 +27,10 @@
 <div><span class="lab risk">Risk</span><div><p><b>Three seeds in the ablations.</b> That is enough to see effects of a factor of ten and too few to rank settings that are close. The headline uses ten.</p></div></div>
 <div><span class="lab risk">Risk</span><div><p><b>Floating point differs between machines.</b> The same seed gives the same result on one machine with one PyTorch version. Across versions the last digits change, training is sensitive to them, and individual errors move. The medians should not move much.</p></div></div>
 <div><span class="lab gap">Gap</span><div><p><b>One network, one solution.</b> Change the start or the stiffness and training begins again. Models that learn the map from inputs to solutions, such as DeepONet or Fourier neural operators, solve that different problem.</p></div></div>
-<div><span class="lab gap">Gap</span><div><p><b>No error bars.</b> The PINN gives a curve and no measure of its own uncertainty. Least squares gives a covariance for free.</p></div></div>
-<div><span class="lab gap">Gap</span><div><p><b>A linear ODE is the easy case.</b> One dimension, smooth, with a formula. Nothing here shows that the method works for turbulence or shocks, where PINNs are known to have trouble.</p></div></div>
+<div><span class="lab fixed">Fixed</span><div><p><b>A problem with an unfair shortcut.</b> On the linear spring, least squares with the exact formula wins on time and accuracy. <a href="nonlinear.html">Chapter 10</a> adds a cube to the law, which removes the formula. The PINN then needs one extra term, and the fair yardstick becomes a shooting method with a Runge-Kutta integrator.</p></div></div>
+<div><span class="lab fixed">Checked</span><div><p><b>The dense residual catches a second kind of cheating.</b> On the stiffening spring, one seed of ten reports a physics loss of 2.1&nbsp;&times;&nbsp;10<sup>&minus;6</sup> and a dense residual of 0.032. Its future is fine. The network bends sharply in the first 17 ms, between two collocation points, to reach a first dot that noise pushed 2&sigma; high. Chapter 8's check found it without being designed for it.</p></div></div>
+<div><span class="lab gap">Gap</span><div><p><b>No error bars.</b> The PINN gives a curve and no measure of its own uncertainty. Least squares gives a covariance for free, and on the nonlinear spring the shooting fit gives a linearised one. The PINN still gives none.</p></div></div>
+<div><span class="lab gap">Gap</span><div><p><b>One dimension is the easy case.</b> The nonlinear spring removes the formula but not the smoothness. Nothing here shows that the method works for turbulence or shocks, where PINNs are known to have trouble.</p></div></div>
 <div><span class="lab gap">Gap</span><div><p><b>It is slow.</b> About 85 seconds for one PINN, with eight runs sharing a laptop processor. Least squares takes microseconds. A Runge-Kutta solver, given the start, takes milliseconds.</p></div></div>
 </div>
 <div class="prose">
@@ -38,10 +40,10 @@
 </div>
 <div class="qa">
 <div class="row"><span class="lab">IN:</span><span class="q">What is the weakest part of this project?</span></div>
-<div class="row"><span class="lab">OUT:</span><div class="a"><p>The problem is easy. A linear ODE with known coefficients has a formula, and least squares beats the PINN in both time and accuracy. I chose it because it can be checked completely: exact truth, exact noise floor, hand-derived gradients. The honest next step is a nonlinear spring, where the formula disappears and the PINN has to stand on its own.</p></div></div>
+<div class="row"><span class="lab">OUT:</span><div class="a"><p>The problem is still small. A linear ODE with known coefficients has a formula, and least squares beats the PINN on it in both time and accuracy. I started there because it can be checked completely: exact truth, exact noise floor, hand-derived gradients. Then I added a cube to the law, which removes the formula. The PINN needed one extra term, the classical method needed an integrator and Gauss-Newton, and the two came out level. What is still missing is an error bar from the PINN itself, and anything beyond one dimension.</p></div></div>
 </div>
 
-<nav class="pager measure" aria-label="Chapters"><a href="byhand.html">&larr; 10 &middot; By hand</a><a href="index.html">Contents &rarr;</a></nav>
+<nav class="pager measure" aria-label="Chapters"><a href="byhand.html">&larr; 11 &middot; By hand</a><a href="index.html">Contents &rarr;</a></nav>
 </main>
 <footer class="foot"><span>Ten Dots / field guide</span><span><a href="https://github.com/JeyaVardhan-L/Physics-informed-neural-network">Repository</a><a href="index.html">Contents</a><a href="source.html">Source</a><a href="questions.html">Questions</a></span></footer>
 <script src="assets/site.js"></script>
@@ -50,5 +52,6 @@
 <script src="assets/figkit.js"></script>
 <script src="assets/figures.js"></script>
 <script src="assets/figures-results.js"></script>
+<script src="assets/figures-nonlinear.js"></script>
 </body>
 </html>

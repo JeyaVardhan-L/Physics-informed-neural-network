@@ -15,8 +15,8 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="topbar"><a class="brand" href="index.html">Ten Dots <span>/ field guide</span></a><nav aria-label="Site"><a href="index.html">Contents</a><a href="route.html">Route</a><a href="source.html">Source</a><a href="questions.html">Questions</a><a href="log.html">Build log</a></nav></header>
 <main id="main" class="page">
-<div class="divider">10 &middot; By hand</div>
-<header class="chapter-head"><span class="num">Chapter 10</span><h1>Every gradient by hand</h1><p class="lede">The same network in NumPy, with the derivatives of the derivatives worked out on paper.</p></header>
+<div class="divider">11 &middot; By hand</div>
+<header class="chapter-head"><span class="num">Chapter 11</span><h1>Every gradient by hand</h1><p class="lede">The same network in NumPy, with the derivatives of the derivatives worked out on paper.</p></header>
 <div class="prose">
 <p>Autograd is convenient enough to hide what it does. This chapter removes it. <a class="srclink" href="source.html#pinn/scratch.py@class ScratchMLP">pinn/scratch.py</a> trains the same kind of PINN with NumPy alone, and its gradients agree with PyTorch's to nine digits for every weight.</p>
 <h3>Forward: carry three numbers</h3>
@@ -42,7 +42,7 @@
 <p>A wrong gradient rarely crashes. The network trains a little worse and nothing says why. So the derivation is checked three ways. Every weight's gradient is <a class="srclink" href="source.html#tests/test_scratch.py@def test_every_weight_gradient_matches_autograd">compared with autograd</a>. The JavaScript port is <a class="srclink" href="source.html#tests/engine.test.mjs@every gradient matches NumPy">compared with NumPy</a>. And the figure below compares it with finite differences while you watch.</p>
 </div>
 <figure class="fig" data-fig="gradcheck">
-<span class="fig-label">FIG_017</span>
+<span class="fig-label">FIG_021</span>
 <div class="fig-body"></div>
 <figcaption><b>Gradient check</b> Move the step size and look for the valley. Too big and the loss curves away between the samples. Too small and subtraction eats the digits. Pick any weight in the network.</figcaption>
 </figure>
@@ -54,7 +54,7 @@
 <div class="row"><span class="lab">OUT:</span><div class="a"><p>Propagate value, first and second time derivative forward through the layers together. Linear layers apply the same matrix to all three and the activation applies the chain rule. Then do a reverse pass with three adjoints, one for each. Each weight matrix was used three times, so its gradient is a sum of three outer products. The reverse pass through a tanh needs its third derivative. I would verify it against autograd and against central differences.</p></div></div>
 </div>
 
-<nav class="pager measure" aria-label="Chapters"><a href="inverse.html">&larr; 09 &middot; Inverse</a><a href="ledger.html">11 &middot; Ledger &rarr;</a></nav>
+<nav class="pager measure" aria-label="Chapters"><a href="nonlinear.html">&larr; 10 &middot; Nonlinear</a><a href="ledger.html">12 &middot; Ledger &rarr;</a></nav>
 </main>
 <footer class="foot"><span>Ten Dots / field guide</span><span><a href="https://github.com/JeyaVardhan-L/Physics-informed-neural-network">Repository</a><a href="index.html">Contents</a><a href="source.html">Source</a><a href="questions.html">Questions</a></span></footer>
 <script src="assets/site.js"></script>
@@ -63,5 +63,6 @@
 <script src="assets/figkit.js"></script>
 <script src="assets/figures.js"></script>
 <script src="assets/figures-results.js"></script>
+<script src="assets/figures-nonlinear.js"></script>
 </body>
 </html>

@@ -485,7 +485,9 @@ window.SOURCE = [
 "\"\"\"The two terms of the loss.",
 "",
 "data_loss     how far the curve is from the dots",
-"physics_loss  how badly the curve breaks m x'' + c x' + k x = 0",
+"physics_loss  how badly the curve breaks m x'' + c x' + k x + beta x^3 = 0",
+"",
+"beta is 0 for the linear spring and is only used by the nonlinear one.",
 "\"\"\"",
 "",
 "import torch",
@@ -497,7 +499,7 @@ window.SOURCE = [
 "note": "<p>Two short functions and a scaling decision.</p>"
 },
 {
-"line": 12,
+"line": 14,
 "code": [
 "def data_loss(net, t, x):",
 "    return torch.mean((net(t) - x) ** 2)",
@@ -507,9 +509,9 @@ window.SOURCE = [
 "note": "<p>Ordinary mean squared error.</p>"
 },
 {
-"line": 16,
+"line": 18,
 "code": [
-"def residual(net, t, m, c, k):",
+"def residual(net, t, m, c, k, beta=0.0):",
 "    \"\"\"What is left of the equation when the network is plugged in.",
 "",
 "    Dividing by k turns force into position. x is about 1 and k is 225, so",
@@ -517,17 +519,17 @@ window.SOURCE = [
 "    larger than the data term and the dots would be ignored.",
 "    \"\"\"",
 "    x, v, a = derivatives(net, t)",
-"    return (m * a + c * v + k * x) / k",
+"    return (m * a + c * v + k * x + beta * x**3) / k",
 "",
 ""
 ],
 "note": "<p>Plug the network into the equation and return what is left over, one number per time.</p><p><code>m</code>, <code>c</code> and <code>k</code> are arguments. The inverse problem reuses the idea with <code>c</code> and <code>k</code> as trainable tensors.</p>"
 },
 {
-"line": 27,
+"line": 29,
 "code": [
-"def physics_loss(net, t, m, c, k):",
-"    return torch.mean(residual(net, t, m, c, k) ** 2)"
+"def physics_loss(net, t, m, c, k, beta=0.0):",
+"    return torch.mean(residual(net, t, m, c, k, beta) ** 2)"
 ],
 "note": "<p>Mean of the squared residual. It is zero when the curve solves the equation at every point given. \"At every point given\" is the fine print, and the frequency experiment is about that.</p>"
 }
@@ -743,14 +745,15 @@ window.SOURCE = [
 "):",
 "    \"\"\"The dots, plus the equation at n_collocation times that have no dots.",
 "",
-"    osc is used for m, c and k only. Its x0 and v0, and so the true curve,",
-"    never reach the loss.",
-"    \"\"\""
+"    osc is used for m, c and k (and beta, if it has one) only. Its x0 and v0,",
+"    and so the true curve, never reach the loss.",
+"    \"\"\"",
+"    beta = getattr(osc, \"beta\", 0.0)"
 ],
 "note": "<p>The defaults are the settings chosen on seeds 100 to 102: 60 collocation points, weight 10, Adam then L-BFGS.</p>"
 },
 {
-"line": 60,
+"line": 61,
 "code": [
 "    net = MLP(",
 "        width=width,",
@@ -764,7 +767,7 @@ window.SOURCE = [
 "note": "<p>The same class and the same seed as the plain net.</p>"
 },
 {
-"line": 68,
+"line": 69,
 "code": [
 "    t, x = column(data.t), column(data.x)",
 "    t_col = column(np.linspace(*t_physics, n_collocation))",
@@ -772,7 +775,7 @@ window.SOURCE = [
 "        net.parameters(),",
 "        lambda: {",
 "            \"data\": data_loss(net, t, x),",
-"            \"physics\": physics_loss(net, t_col, osc.m, osc.c, osc.k),",
+"            \"physics\": physics_loss(net, t_col, osc.m, osc.c, osc.k, beta),",
 "        },",
 "        {\"data\": 1.0, \"physics\": weight},",
 "        **fit_options,",
@@ -784,7 +787,7 @@ window.SOURCE = [
 "note": "<p>Collocation times cover <code>t_physics</code>, which is the full second unless an experiment says otherwise. They are fixed, so L-BFGS sees a loss that doesn't change between calls.</p>"
 },
 {
-"line": 82,
+"line": 83,
 "code": [
 "def dense_residual(net, osc, n=2000):",
 "    \"\"\"Physics loss at n times, most of which training never visited.",
@@ -792,14 +795,16 @@ window.SOURCE = [
 "    If this is far above the training value, the network has learned to obey",
 "    the equation only at the points where it is checked.",
 "    \"\"\"",
-"    return float(physics_loss(net, column(np.linspace(0, T_END, n)), osc.m, osc.c, osc.k).detach())",
+"    t = column(np.linspace(0, T_END, n))",
+"    beta = getattr(osc, \"beta\", 0.0)",
+"    return float(physics_loss(net, t, osc.m, osc.c, osc.k, beta).detach())",
 "",
 ""
 ],
 "note": "<p>The audit. Training sees the residual at 60 times. This looks at 2,000. A large gap means the network is cheating between the points.</p>"
 },
 {
-"line": 91,
+"line": 94,
 "code": [
 "def future_mse(predict, osc):",
 "    \"\"\"Mean squared error on (T_DATA, T_END], against the noiseless truth.\"\"\"",
@@ -851,6 +856,7 @@ window.SOURCE = [
 "class Discovery(Result):",
 "    c: float = 0.0",
 "    k: float = 0.0",
+"    beta: float = 0.0",
 "    trace: list = field(default_factory=list, repr=False)",
 "",
 ""
@@ -858,37 +864,46 @@ window.SOURCE = [
 "note": "<p>A <code>Result</code> with two extra numbers and the path they took.</p>"
 },
 {
-"line": 31,
+"line": 32,
 "code": [
-"def discover(data, c_guess=1.0, k_guess=100.0, seed=0, n_collocation=60, weight=10.0, **fit_options):",
+"def discover(",
+"    data, c_guess=1.0, k_guess=100.0, beta_guess=None, seed=0, n_collocation=60, weight=10.0, **fit_options",
+"):",
+"    \"\"\"Find c and k, and also beta if beta_guess is given.",
+"",
+"    beta is trained as itself, not as a logarithm, so that it can stay at or",
+"    return to 0. The search can then answer \"is the spring linear?\" as well as",
+"    \"how stiff is it?\". It is stepped in units of 100.",
+"    \"\"\"",
 "    net = MLP(t_max=T_END, seed=seed)",
 "    t, x = column(data.t), column(data.x)",
 "    t_col = column(np.linspace(0, T_END, n_collocation))",
 ""
 ],
-"note": "<p>The guesses are poor on purpose: c is off by a factor of 3 and k by more than 2.</p>"
+"note": "<p>The guesses are poor on purpose: c is off by a factor of 3 and k by more than 2.</p><p><code>beta_guess</code> is for the nonlinear spring of chapter 10. Left at <code>None</code>, beta is a constant zero with no gradient and the linear search is exactly as before.</p>"
 },
 {
-"line": 36,
+"line": 45,
 "code": [
 "    # Train the logarithms. c and k then stay positive whatever the optimiser",
 "    # does, and a step means \"a few percent\" for both even though k is 75 times",
 "    # larger than c.",
 "    log_c = torch.tensor(np.log(c_guess), dtype=torch.float64, requires_grad=True)",
 "    log_k = torch.tensor(np.log(k_guess), dtype=torch.float64, requires_grad=True)",
+"    beta_100 = torch.tensor((beta_guess or 0.0) / 100, dtype=torch.float64, requires_grad=beta_guess is not None)",
 "    trace, calls = [], 0",
 ""
 ],
 "note": "<p>A change of variable that enforces positivity with no constraints. It also fixes the scale: Adam moves every parameter by about the same amount per step, and c and k differ by a factor of 75.</p>"
 },
 {
-"line": 43,
+"line": 53,
 "code": [
 "    def terms():",
 "        nonlocal calls",
-"        c, k = log_c.exp(), log_k.exp()",
+"        c, k, beta = log_c.exp(), log_k.exp(), 100 * beta_100",
 "        if calls % 50 == 0:",
-"            trace.append([calls, float(c.detach()), float(k.detach())])",
+"            trace.append([calls, float(c.detach()), float(k.detach()), float(beta.detach())])",
 "        calls += 1",
 "        pos, vel, acc = derivatives(net, t_col)",
 "        # Scaled by the fixed guess. Dividing by the trainable k would change the",
@@ -897,24 +912,316 @@ window.SOURCE = [
 "note": "<p>The same two loss terms as always. <code>c</code> and <code>k</code> are now tensors with gradients, so <code>backward()</code> reaches them too.</p>"
 },
 {
-"line": 52,
+"line": 62,
 "code": [
-"        r = (acc + c * vel + k * pos) / k_guess",
+"        r = (acc + c * vel + k * pos + beta * pos**3) / k_guess",
 "        return {\"data\": data_loss(net, t, x), \"physics\": torch.mean(r**2)}",
-""
+"",
+"    found = [log_c, log_k] + ([beta_100] if beta_guess is not None else [])"
 ],
 "note": "<p>Divided by a fixed number. Dividing by the trainable <code>k</code> would change the exchange rate between the two loss terms while <code>k</code> is being searched for.</p>"
 },
 {
-"line": 55,
+"line": 66,
 "code": [
-"    history = fit(",
-"        [*net.parameters(), log_c, log_k], terms, {\"data\": 1.0, \"physics\": weight}, **fit_options",
-"    )",
+"    history = fit([*net.parameters(), *found], terms, {\"data\": 1.0, \"physics\": weight}, **fit_options)",
 "    c, k = float(log_c.detach().exp()), float(log_k.detach().exp())",
-"    return Discovery(net, history, c=c, k=k, trace=trace)"
+"    return Discovery(net, history, c=c, k=k, beta=100 * float(beta_100.detach()), trace=trace)"
 ],
-"note": "<p>The only change to the training call is two extra entries in the list of parameters.</p>"
+"note": "<p>The only change to the training call is two extra entries in the list of parameters, or three when beta is being searched for too.</p>"
+}
+]
+},
+{
+"path": "pinn/nonlinear.py",
+"title": "A spring with no formula",
+"group": "Core",
+"blocks": [
+{
+"line": 1,
+"code": [
+"\"\"\"A spring that stiffens as it stretches. There is no formula for its motion.",
+"",
+"    m x''(t) + c x'(t) + k x(t) + beta x(t)^3 = 0",
+"",
+"This is the Duffing oscillator. With beta = 0 it is the spring of physics.py.",
+"With beta > 0 the pull grows faster than the stretch, so large swings are",
+"quicker than small ones and the period changes as the motion decays.",
+"",
+"The least-squares shortcut of classical.py needed a formula that is linear in",
+"two unknown constants. That formula no longer exists, so the truth here comes",
+"from a numerical integrator, and the classical yardstick becomes a shooting",
+"method: guess x(0) and x'(0), integrate, compare with the dots, correct.",
+"\"\"\"",
+"",
+"from dataclasses import dataclass",
+"from types import SimpleNamespace",
+"",
+"import numpy as np",
+"",
+"from .physics import Oscillator",
+""
+],
+"note": "<p>One extra term, <code>beta x^3</code>, and the closed form of <code>physics.py</code> is gone. Nothing else in the network or the loss needs to know.</p><p>The classical yardstick has to change too. Least squares needed a formula linear in two constants. Here the integrator itself is the model and the two constants are where it starts.</p>"
+},
+{
+"line": 22,
+"code": [
+"STEP = 2e-4  # seconds per RK4 step. Halving it changes x by less than 1e-8.",
+"",
+"",
+"@dataclass(frozen=True)"
+],
+"note": "<p>A test halves the step on the stiffest spring in the sweep and checks that nothing moves by more than 1e-8. The truth must be far more accurate than anything it judges.</p>"
+},
+{
+"line": 26,
+"code": [
+"class Duffing:",
+"    m: float = 1.0",
+"    c: float = 3.0",
+"    k: float = 225.0",
+"    beta: float = 300.0",
+"    x0: float = 1.0",
+"    v0: float = 0.0",
+"",
+"    def __post_init__(self):",
+"        if self.m <= 0 or self.k <= 0 or self.c < 0 or self.beta < 0:",
+"            raise ValueError(\"need m > 0, k > 0, c >= 0 and beta >= 0\")",
+""
+],
+"note": "<p>Same defaults as <code>Oscillator</code>, plus the cube. <code>beta = 300</code> means the cube adds 300 N/m of extra pull per square metre of stretch, more than doubling the stiffness at x = 1.</p>"
+},
+{
+"line": 38,
+"code": [
+"    def linearised(self):",
+"        \"\"\"The same spring with the cube dropped: what you get by ignoring beta.\"\"\"",
+"        return Oscillator(m=self.m, c=self.c, k=self.k, x0=self.x0, v0=self.v0)",
+"",
+"    def position(self, t):",
+"        return integrate(self, t, self.x0, self.v0)[0]",
+"",
+"    def velocity(self, t):",
+"        return integrate(self, t, self.x0, self.v0)[1]",
+"",
+"    def energy(self, t):",
+"        x, v = integrate(self, t, self.x0, self.v0)[:2]",
+"        return 0.5 * self.m * v**2 + 0.5 * self.k * x**2 + 0.25 * self.beta * x**4",
+"",
+""
+],
+"note": "<p>The same spring with the cube left out. It is used twice: as the \"linear shortcut\" baseline, and as a deliberately wrong law for the PINN.</p>"
+},
+{
+"line": 53,
+"code": [
+"def integrate(spring, t, x0, v0, step=STEP):",
+"    \"\"\"Classical RK4 from t = 0, landing exactly on every requested time.",
+"",
+"    x0 and v0 may be arrays, so many starts are integrated at once. Alongside",
+"    x and v it integrates their sensitivities to x0 and v0 (the variational",
+"    equations), which the shooting method needs as its Jacobian.",
+"",
+"    Returns an array of shape (6, len(t), *shape of x0):",
+"    x, v, dx/dx0, dv/dx0, dx/dv0, dv/dv0.",
+"    \"\"\"",
+"    t = np.asarray(t, dtype=float).ravel()",
+"    order = np.argsort(t)",
+"    x0, v0 = np.broadcast_arrays(np.asarray(x0, dtype=float), np.asarray(v0, dtype=float))",
+"    shape = x0.shape",
+"    if not shape:  # plain floats are much faster than 0-d arrays in this loop",
+"        x0, v0 = float(x0), float(v0)",
+"    else:",
+"        x0, v0 = x0.copy(), v0.copy()",
+"    state = (x0, v0, 1.0 + 0 * x0, 0 * x0, 0 * x0, 1.0 + 0 * x0)",
+"    m, c, k, b = spring.m, spring.c, spring.k, spring.beta",
+""
+],
+"note": "<p>Classical fourth-order Runge-Kutta, with each segment split into equal steps so that it lands exactly on every requested time.</p>"
+},
+{
+"line": 74,
+"code": [
+"    def rate(x, v, xa, va, xb, vb):",
+"        stiffness = (k + 3 * b * x * x) / m  # d(force)/dx, divided by m",
+"        return (",
+"            v,",
+"            -(c * v + k * x + b * x * x * x) / m,",
+"            va,",
+"            -stiffness * xa - c / m * va,",
+"            vb,",
+"            -stiffness * xb - c / m * vb,",
+"        )",
+"",
+"    out, now = np.empty((6, len(t), *shape)), 0.0",
+"    for i in order:",
+"        if t[i] < 0:",
+"            raise ValueError(\"times must be >= 0\")",
+"        n = int(np.ceil((t[i] - now) / step - 1e-9))",
+"        if n > 0:",
+"            h = (t[i] - now) / n",
+"            for _ in range(n):",
+"                k1 = rate(*state)",
+"                k2 = rate(*(s + h / 2 * d for s, d in zip(state, k1)))",
+"                k3 = rate(*(s + h / 2 * d for s, d in zip(state, k2)))",
+"                k4 = rate(*(s + h * d for s, d in zip(state, k3)))",
+"                state = tuple(",
+"                    s + h / 6 * (d1 + 2 * d2 + 2 * d3 + d4) for s, d1, d2, d3, d4 in zip(state, k1, k2, k3, k4)",
+"                )",
+"        now = t[i]",
+"        for j in range(6):",
+"            out[j, i] = state[j]",
+"    return out",
+"",
+""
+],
+"note": "<p>The last four rows are the <b>variational equations</b>: how x and v respond to a nudge in x0 or v0. They come from differentiating the equation once more, which is where <code>3 <i> b </i> x * x</code> appears. A test checks them against finite differences.</p>"
+},
+{
+"line": 106,
+"code": [
+"def shoot(spring, data, iterations=30):",
+"    \"\"\"Fit x(0) and x'(0) to the dots by Gauss-Newton, with the law known.",
+"",
+"    This is the classical answer once there is no formula: the integrator is",
+"    the model and the two starting values are its only unknowns. It uses",
+"    exactly what the PINN uses, the dots and the equation.",
+"",
+"    Returns (predict, (x0, v0)).",
+"    \"\"\"",
+"    t, x = np.asarray(data.t), np.asarray(data.x)",
+"",
+"    def model(start):",
+"        out = integrate(spring, t, *start)",
+"        return out[0], np.stack([out[2], out[4]], axis=1)",
+"",
+"    # Start from the first dot and the slope of the first two.",
+"    x0, v0 = _levenberg(model, np.array([x[0], (x[1] - x[0]) / (t[1] - t[0])]), x, iterations)",
+"    return (lambda times: integrate(spring, times, x0, v0)[0]), (x0, v0)",
+"",
+""
+],
+"note": "<p>Gauss-Newton on two numbers. The Jacobian is the sensitivity rows from the integrator, so there is no finite differencing and no step size to tune.</p>"
+},
+{
+"line": 126,
+"code": [
+"LAW = (\"x0\", \"v0\", \"c\", \"k\", \"beta\")",
+"_NUDGE = np.array([1e-6, 1e-5, 1e-5, 1e-4, 1e-4])  # finite-difference steps, one per unknown",
+"",
+""
+],
+"note": "<p>The classical inverse has five unknowns, and the variational equations above cover only two of them. Finite differences are simpler than three more pairs of equations, and accurate enough for a Jacobian.</p>"
+},
+{
+"line": 130,
+"code": [
+"def _law_curve(p, t, m=1.0):",
+"    # A bare record instead of Duffing, so that a finite-difference nudge may",
+"    # take beta a little below zero while the search starts from beta = 0.",
+"    spring = SimpleNamespace(m=m, c=p[2], k=p[3], beta=p[4])",
+"    return integrate(spring, t, p[0], p[1])[0]",
+"",
+"",
+"def _law_jacobian(p, t):",
+"    return np.stack(",
+"        [(_law_curve(p + h * e, t) - _law_curve(p - h * e, t)) / (2 * h) for h, e in zip(_NUDGE, np.eye(5))],",
+"        axis=1,",
+"    )",
+"",
+""
+],
+"note": "<p><code>Duffing</code> refuses a negative beta. The search starts at beta = 0, so a nudge to one side must be allowed to go just below it.</p>"
+},
+{
+"line": 144,
+"code": [
+"def fit_law(data, c_guess=1.0, k_guess=100.0, beta_guess=0.0, iterations=200):",
+"    \"\"\"The classical inverse: fit x0, v0, c, k and beta to the dots at once.",
+"",
+"    Five unknowns, ten dots, Levenberg-Marquardt with a finite-difference",
+"    Jacobian. m is fixed at 1 for the same reason as in inverse.py. The",
+"    guesses are the same poor ones the PINN starts from.",
+"",
+"    Returns (predict, dict of the five numbers).",
+"    \"\"\"",
+"    t, x = np.asarray(data.t), np.asarray(data.x)",
+"    start = np.array([x[0], (x[1] - x[0]) / (t[1] - t[0]), c_guess, k_guess, beta_guess])",
+"    p = _levenberg(lambda q: (_law_curve(q, t), _law_jacobian(q, t)), start, x, iterations)",
+"    return (lambda times: _law_curve(p, times)), dict(zip(LAW, map(float, p)))",
+"",
+""
+],
+"note": "<p>The yardstick for chapter 10's search. Same dots, same poor guesses as the PINN. On perfect dots it recovers the law exactly, which proves that the information is there to be found.</p>"
+},
+{
+"line": 159,
+"code": [
+"def law_covariance(spring, data):",
+"    \"\"\"Cramer-Rao bound for all five unknowns at once, at the data's noise.",
+"",
+"    Its eigenvector with the largest variance is the combination of the law",
+"    that the dots can hardly see.",
+"    \"\"\"",
+"    p = np.array([spring.x0, spring.v0, spring.c, spring.k, spring.beta], dtype=float)",
+"    J = _law_jacobian(p, np.asarray(data.t))",
+"    return data.noise**2 * np.linalg.inv(J.T @ J)",
+"",
+""
+],
+"note": "<p>The noise floor idea applied to the law itself. Its largest eigenvector is the direction in (c, k, beta) that ten dots can hardly see.</p>"
+},
+{
+"line": 170,
+"code": [
+"def _levenberg(model, p, x, iterations):",
+"    \"\"\"Levenberg-Marquardt: Gauss-Newton steps, shortened when they overshoot.",
+"",
+"    model(p) returns the curve at the dots and its Jacobian with respect to p.",
+"    \"\"\"",
+"    curve, J = model(p)",
+"    cost, damping = np.sum((curve - x) ** 2), 1e-3",
+"    for _ in range(iterations):",
+"        A, g = J.T @ J, J.T @ (curve - x)",
+"        while True:",
+"            step = np.linalg.solve(A + damping * np.diag(np.diag(A)), g)",
+"            trial, trial_J = model(p - step)",
+"            new = np.sum((trial - x) ** 2)",
+"            if new <= cost or damping > 1e8:",
+"                break",
+"            damping *= 10",
+"        if not new <= cost:",
+"            break",
+"        p, curve, J, cost, damping = p - step, trial, trial_J, new, max(damping / 10, 1e-9)",
+"        if np.max(np.abs(step)) < 1e-10:",
+"            break",
+"    return p",
+"",
+""
+],
+"note": "<p>Levenberg-Marquardt: if a full Gauss-Newton step makes the fit worse, lean towards gradient descent and try again. Shooting and <code>fit_law</code> share it.</p>"
+},
+{
+"line": 194,
+"code": [
+"def expected_future_mse(spring, data, t_future):",
+"    \"\"\"The noise floor, linearised around the true start.",
+"",
+"    Near the truth, a small change in (x0, v0) moves every x(t) linearly, with",
+"    the sensitivities as the matrix. That turns the shooting fit into the same",
+"    least-squares problem as classical.py, and its covariance is again",
+"    s^2 (J'J)^-1. For a nonlinear model this is the Cramer-Rao bound, which is",
+"    reached when the noise is small.",
+"    \"\"\"",
+"    near = integrate(spring, data.t, spring.x0, spring.v0)",
+"    far = integrate(spring, t_future, spring.x0, spring.v0)",
+"    J = np.stack([near[2], near[4]], axis=1)",
+"    F = np.stack([far[2], far[4]], axis=1)",
+"    cov = data.noise**2 * np.linalg.inv(J.T @ J)",
+"    return float(np.mean(np.sum((F @ cov) * F, axis=1)))"
+],
+"note": "<p>The same formula as <code>classical.expected_future_mse</code>, with the sensitivities in place of the basis. For a model that is nonlinear in its unknowns this is the Cramér-Rao bound, and a test checks it against simulated fits at small noise.</p>"
 }
 ]
 },
@@ -1829,7 +2136,7 @@ window.SOURCE = [
 "    }",
 "    if seed == 0:",
 "        row[\"curve\"] = curve(result.predict)",
-"        row[\"trace\"] = [[n, round(c, 4), round(k, 3)] for n, c, k in result.trace]",
+"        row[\"trace\"] = [[n, round(c, 4), round(k, 3)] for n, c, k, _ in result.trace]",
 "    return row",
 "",
 ""
@@ -1843,6 +2150,217 @@ window.SOURCE = [
 "    save(\"inverse\", run(job, [(noise, s) for noise in (0.0, 0.01, 0.03) for s in FEW_SEEDS]))"
 ],
 "note": "<p>The spread over seeds is a rough error bar for each estimate.</p>"
+}
+]
+},
+{
+"path": "experiments/nonlinear.py",
+"title": "Six methods on a nonlinear spring",
+"group": "Experiments",
+"blocks": [
+{
+"line": 1,
+"code": [
+"\"\"\"A spring with no formula: the Duffing oscillator, m x'' + c x' + k x + beta x^3 = 0.",
+"",
+"    python -m experiments.nonlinear             all three parts",
+"    python -m experiments.nonlinear headline    ten seeds, six methods, beta = 300",
+"    python -m experiments.nonlinear sweep       how much cube, three seeds each",
+"    python -m experiments.nonlinear inverse     find c, k and beta from the dots",
+"",
+"Nothing about the network, the loss weights or the optimiser changed from the",
+"linear spring. beta = 300 was picked before any network was trained on it, by",
+"one rule: the linear formula must miss the future clearly, by more than the",
+"noise. The sweep then shows what happens either side of that choice.",
+"\"\"\"",
+"",
+"import sys",
+"",
+"import numpy as np",
+"",
+"from pinn import classical, nonlinear",
+"from pinn.data import future_grid, measure",
+"from pinn.inverse import discover",
+"from pinn.models import dense_residual, future_mse, train_pinn, train_plain",
+"from pinn.nonlinear import Duffing",
+"",
+"from .common import CURVE_T, FEW_SEEDS, SEEDS, curve, median, run, save",
+""
+],
+"note": "<p>Three parts that can be run separately. The network, the weights and the optimiser are the ones fixed on the linear spring. Nothing was retuned.</p>"
+},
+{
+"line": 26,
+"code": [
+"SPRING = Duffing(beta=300.0)",
+"BETAS = (0.0, 100.0, 300.0, 1000.0, 3000.0)",
+"",
+""
+],
+"note": "<p>The only choice made for this chapter, and it was made from the truth alone, before any training.</p>"
+},
+{
+"line": 30,
+"code": [
+"def job(method, seed, spring=SPRING):",
+"    data = measure(spring, seed=seed)",
+"    row, history, net = {\"method\": method, \"seed\": seed, \"beta\": spring.beta}, [], None",
+"    if method == \"plain\":",
+"        result = train_plain(data, seed=seed)",
+"        predict, history = result.predict, result.history",
+"    elif method == \"pinn\":",
+"        result = train_pinn(data, spring, seed=seed)",
+"        predict, history, net = result.predict, result.history, result.net"
+],
+"note": "<p>Six methods share one function, so they see exactly the same dots for a given seed.</p>"
+},
+{
+"line": 39,
+"code": [
+"    elif method == \"pinn_scaled\":",
+"        # Divide the residual by the largest stiffness, k + beta at x = 1, not by",
+"        # k. Equivalently, scale the weight by (k / (k + beta))^2. It keeps the",
+"        # equation as loud relative to the dots as it was on the linear spring.",
+"        weight = 10.0 * (spring.k / (spring.k + spring.beta)) ** 2",
+"        result = train_pinn(data, spring, seed=seed, weight=weight)",
+"        predict, history, net = result.predict, result.history, result.net"
+],
+"note": "<p>Added after the sweep showed the collapse at beta = 3000. It is the rule from chapter 5, applied to the new stiffness, not a tuned number, and it runs on every spring in the sweep.</p>"
+},
+{
+"line": 46,
+"code": [
+"    elif method == \"pinn_linear\":",
+"        # The right network and the wrong law: the cube is left out of the loss.",
+"        result = train_pinn(data, spring.linearised(), seed=seed)",
+"        predict, history, net = result.predict, result.history, result.net"
+],
+"note": "<p>The same as chapter 8's wrong-physics ablation, but the error is now a missing term, not a wrong number.</p>"
+},
+{
+"line": 50,
+"code": [
+"    elif method == \"shooting\":",
+"        predict, (x0, v0) = nonlinear.shoot(spring, data)",
+"        row[\"x0\"], row[\"v0\"] = x0, v0",
+"    elif method == \"linear_ls\":",
+"        # The shortcut from the linear spring, used on a spring it no longer fits.",
+"        predict = classical.fit(spring.linearised(), data)",
+"    elif method == \"zero\":",
+"        predict = lambda t: 0 * t  # noqa: E731",
+"    row[\"mse\"] = future_mse(predict, spring)",
+"    if history:",
+"        row[\"data_loss\"] = history[-1][\"data\"]",
+"        row[\"seconds\"] = history[-1][\"seconds\"]",
+"    if net is not None:",
+"        row[\"physics_loss\"] = history[-1][\"physics\"]",
+"        # Always against the true law, whatever law the loss was told."
+],
+"note": "<p>The classical answer when there is no formula.</p>"
+},
+{
+"line": 65,
+"code": [
+"        row[\"dense_residual\"] = dense_residual(net, spring)",
+"    if seed < 3:",
+"        row[\"curve\"] = curve(predict)",
+"        row[\"dots\"] = {\"t\": data.t.tolist(), \"x\": data.x.tolist()}",
+"    return row",
+"",
+"",
+"def headline():",
+"    methods = [\"plain\", \"pinn\", \"pinn_linear\", \"shooting\", \"linear_ls\", \"zero\"]",
+"    rows = run(job, [(m, s) for m in methods for s in SEEDS])",
+"    summary = {m: median(rows, method=m) for m in methods}",
+"    floor = nonlinear.expected_future_mse(SPRING, measure(SPRING), future_grid())",
+"    save(",
+"        \"nonlinear\",",
+"        {",
+"            \"beta\": SPRING.beta,",
+"            \"median_mse\": summary,",
+"            \"noise_floor\": floor,",
+"            \"t\": CURVE_T.round(4).tolist(),",
+"            \"truth\": curve(SPRING.position),",
+"            \"linear_truth\": curve(SPRING.linearised().position),",
+"            \"rows\": rows,",
+"        },",
+"    )",
+"    print(summary, \"floor\", floor)",
+"",
+""
+],
+"note": "<p>Measured against the true law even for <code>pinn_linear</code>, which was told a different one.</p>"
+},
+{
+"line": 92,
+"code": [
+"def sweep():",
+"    springs = {b: Duffing(beta=b) for b in BETAS}",
+"    methods = (\"pinn\", \"pinn_scaled\", \"shooting\", \"linear_ls\")",
+"    jobs = [(m, s, springs[b]) for b in BETAS for m in methods for s in FEW_SEEDS]",
+"    rows = run(job, jobs)",
+"    for row in rows:",
+"        row[\"setting\"] = row[\"beta\"]",
+"    floors = {str(b): nonlinear.expected_future_mse(s, measure(s), future_grid()) for b, s in springs.items()}",
+"    truth = {str(b): curve(s.position) for b, s in springs.items()}",
+"    save(\"nonlinear_sweep\", {\"truth\": truth, \"floors\": floors, \"rows\": rows})",
+"",
+""
+],
+"note": "<p>The same three methods at five sizes of the cube, from none to ten times the headline value.</p>"
+},
+{
+"line": 104,
+"code": [
+"def inverse_job(method, noise, seed):",
+"    data = measure(SPRING, seed=seed, noise=noise)",
+"    if method == \"pinn\":",
+"        result = discover(data, beta_guess=0.0, seed=seed)",
+"        found, predict = {\"c\": result.c, \"k\": result.k, \"beta\": result.beta}, result.predict",
+"    else:",
+"        # The classical inverse, from the same poor guesses.",
+"        predict, law = nonlinear.fit_law(data)",
+"        found = {key: law[key] for key in (\"c\", \"k\", \"beta\")}",
+"    row = {\"method\": method, \"noise\": noise, \"seed\": seed, **found, \"mse\": future_mse(predict, SPRING)}",
+"    if seed == 0:",
+"        row[\"curve\"] = curve(predict)",
+"    if seed == 0 and method == \"pinn\":",
+"        row[\"trace\"] = [[n, round(c, 4), round(k, 3), round(b, 2)] for n, c, k, b in result.trace]",
+"    return row",
+"",
+""
+],
+"note": "<p>c and k start from the same poor guesses as chapter 9, and beta starts at 0: the search begins by assuming the spring is linear. The classical fit starts from the same place.</p>"
+},
+{
+"line": 121,
+"code": [
+"def inverse():",
+"    jobs = [(m, noise, s) for m in (\"pinn\", \"fit_law\") for noise in (0.0, 0.01) for s in FEW_SEEDS]",
+"    rows = run(inverse_job, jobs)",
+"    cov = nonlinear.law_covariance(SPRING, measure(SPRING))",
+"    values, vectors = np.linalg.eigh(cov)",
+"    weakest = vectors[:, -1] * np.sign(vectors[4, -1])  # the direction the dots barely see",
+"    save(",
+"        \"nonlinear_inverse\",",
+"        {",
+"            \"rows\": rows,",
+"            \"sd\": dict(zip(nonlinear.LAW, np.sqrt(np.diag(cov)).tolist())),",
+"            \"corr_k_beta\": float(cov[3, 4] / np.sqrt(cov[3, 3] * cov[4, 4])),",
+"            \"weakest\": dict(zip(nonlinear.LAW, weakest.tolist())),",
+"            # Moving along the weakest direction leaves k + slope * beta unchanged.",
+"            \"slope\": float(-weakest[3] / weakest[4]),",
+"        },",
+"    )",
+"",
+"",
+"if __name__ == \"__main__\":",
+"    parts = {\"headline\": headline, \"sweep\": sweep, \"inverse\": inverse}",
+"    for name in sys.argv[1:] or list(parts):",
+"        print(\"==\", name)",
+"        parts[name]()"
+],
+"note": "<p>The bound is saved with the runs, so the chapter can say which combination of k and beta the dots determine.</p>"
 }
 ]
 },
@@ -2197,6 +2715,170 @@ window.SOURCE = [
 "    assert torch.allclose(data_loss(net, T, x), torch.tensor(0.25, dtype=torch.float64))"
 ],
 "note": "<p>Shift the target by 0.5 and the mean square must be 0.25.</p>"
+}
+]
+},
+{
+"path": "tests/test_nonlinear.py",
+"title": "Is the nonlinear truth right?",
+"group": "Tests",
+"blocks": [
+{
+"line": 1,
+"code": [
+"import numpy as np",
+"import pytest",
+"import torch",
+"",
+"from pinn import nonlinear",
+"from pinn.data import future_grid, measure",
+"from pinn.losses import residual",
+"from pinn.network import MLP, column",
+"from pinn.nonlinear import Duffing",
+"",
+"T = np.linspace(0, 1, 41)",
+"",
+""
+],
+"note": "<p>There is no formula to check the integrator against, so each test checks something that must hold anyway.</p>"
+},
+{
+"line": 14,
+"code": [
+"def test_without_the_cube_it_is_the_linear_spring():",
+"    spring = Duffing(beta=0.0, v0=0.7)",
+"    linear = spring.linearised()",
+"    np.testing.assert_allclose(spring.position(T), linear.position(T), atol=1e-10)",
+"    np.testing.assert_allclose(spring.velocity(T), linear.velocity(T), atol=1e-8)",
+"",
+""
+],
+"note": "<p>With beta = 0 the integrator must reproduce the closed form of the linear spring.</p>"
+},
+{
+"line": 21,
+"code": [
+"def test_friction_only_ever_removes_energy():",
+"    e = Duffing().energy(T)",
+"    assert np.all(np.diff(e) < 0)",
+"",
+"",
+"def test_without_friction_energy_is_kept():",
+"    e = Duffing(c=0.0).energy(T)",
+"    np.testing.assert_allclose(e, e[0], rtol=1e-9)",
+"",
+"",
+"def test_a_stiffening_spring_swings_faster():",
+"    def first_zero(spring):",
+"        t = np.linspace(0, 0.3, 3001)",
+"        return t[np.argmax(spring.position(t) < 0)]",
+"",
+"    assert first_zero(Duffing(beta=300.0)) < 0.9 * first_zero(Duffing(beta=0.0))",
+"",
+""
+],
+"note": "<p>The energy now includes the quartic term <code>beta x^4 / 4</code>.</p>"
+},
+{
+"line": 39,
+"code": [
+"def test_sensitivities_match_finite_differences():",
+"    spring, h = Duffing(), 1e-6",
+"    out = nonlinear.integrate(spring, T, 1.0, 0.5)",
+"    for row, (dx0, dv0) in ((2, (h, 0)), (4, (0, h))):",
+"        up = nonlinear.integrate(spring, T, 1.0 + dx0, 0.5 + dv0)[0]",
+"        down = nonlinear.integrate(spring, T, 1.0 - dx0, 0.5 - dv0)[0]",
+"        np.testing.assert_allclose(out[row], (up - down) / (2 * h), atol=1e-6)",
+"",
+"",
+"def test_times_can_come_in_any_order():",
+"    spring = Duffing()",
+"    shuffled = T[::-1].copy()",
+"    np.testing.assert_array_equal(spring.position(shuffled), spring.position(T)[::-1])",
+"",
+""
+],
+"note": "<p>The Jacobian that shooting relies on.</p>"
+},
+{
+"line": 54,
+"code": [
+"def test_the_step_is_small_enough():",
+"    spring = Duffing(beta=3000.0)",
+"    fine = nonlinear.integrate(spring, T, 1.0, 0.0, step=nonlinear.STEP / 2)[0]",
+"    assert np.max(np.abs(spring.position(T) - fine)) < 1e-8",
+"",
+"",
+"def test_shooting_finds_the_start_from_perfect_dots():",
+"    spring = Duffing(v0=0.4)",
+"    predict, (x0, v0) = nonlinear.shoot(spring, measure(spring, noise=0.0))",
+"    assert abs(x0 - 1.0) < 1e-8 and abs(v0 - 0.4) < 1e-6",
+"    np.testing.assert_allclose(predict(future_grid()), spring.position(future_grid()), atol=1e-8)",
+"",
+""
+],
+"note": "<p>On the stiffest spring in the sweep, half the step changes nothing that matters.</p>"
+},
+{
+"line": 67,
+"code": [
+"def test_the_floor_is_the_average_shooting_error():",
+"    # Linearised, so it is checked where linearising is fair: small noise.",
+"    spring, t = Duffing(), future_grid(100)",
+"    starts = np.array([nonlinear.shoot(spring, measure(spring, seed=s, noise=0.002))[1] for s in range(60)])",
+"    # Every fitted start is carried into the future in one batched run.",
+"    futures = nonlinear.integrate(spring, t, starts[:, 0], starts[:, 1])[0]",
+"    errors = np.mean((futures - spring.position(t)[:, None]) ** 2, axis=0)",
+"    expected = nonlinear.expected_future_mse(spring, measure(spring, noise=0.002), t)",
+"    assert abs(np.mean(errors) / expected - 1) < 0.3",
+"",
+""
+],
+"note": "<p>The linearised floor is only claimed for small noise, so that is where it is checked.</p>"
+},
+{
+"line": 78,
+"code": [
+"def test_the_cube_enters_the_residual():",
+"    net, t = MLP(seed=3), column(np.linspace(0, 1, 9))",
+"    extra = residual(net, t, 1.0, 3.0, 225.0, beta=300.0) - residual(net, t, 1.0, 3.0, 225.0)",
+"    with torch.no_grad():",
+"        expected = 300.0 * net(t) ** 3 / 225.0",
+"    torch.testing.assert_close(extra.detach(), expected)",
+"",
+"",
+"def test_negative_constants_are_refused():",
+"    with pytest.raises(ValueError):",
+"        Duffing(beta=-1.0)",
+"",
+""
+],
+"note": "<p>The residual changes by exactly <code>beta x^3 / k</code> and nothing else.</p>"
+},
+{
+"line": 91,
+"code": [
+"def test_the_whole_law_is_found_from_perfect_dots():",
+"    # From the PINN's poor starting guesses, so the information is in the dots.",
+"    spring = Duffing()",
+"    _, law = nonlinear.fit_law(measure(spring, noise=0.0))",
+"    for key, true in ((\"c\", 3.0), (\"k\", 225.0), (\"beta\", 300.0)):",
+"        assert abs(law[key] - true) < 1e-6 * true",
+"",
+""
+],
+"note": "<p>The test that separates \"the data can't tell\" from \"the PINN didn't find it\".</p>"
+},
+{
+"line": 99,
+"code": [
+"def test_the_dots_barely_separate_k_from_beta():",
+"    cov = nonlinear.law_covariance(Duffing(), measure(Duffing()))",
+"    corr = cov[3, 4] / np.sqrt(cov[3, 3] * cov[4, 4])",
+"    assert corr < -0.99",
+"    np.testing.assert_allclose(cov, cov.T)"
+],
+"note": "<p>The correlation is about -0.997. Recorded here so that a change to the dots or the window that alters it is noticed.</p>"
 }
 ]
 },

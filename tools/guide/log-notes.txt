@@ -99,6 +99,9 @@ What it is, the measured results, how to run it.
 == Publish the guide
 The built pages. This entry can't list itself with a hash until the next build, so the newest commit is always one step ahead of this page.
 
+== Create CNAME
+The guide moves to pinn.runs-on.dev. The CNAME file in the published folder tells GitHub Pages which name to answer to, and a DNS record points that name at GitHub.
+
 == Correct what the create_graph exercise shows
 Running the exercise showed three failures of two kinds. The route had described one of them.
 
@@ -125,8 +128,6 @@ A new chapter 10, three figures that draw the recorded runs, notes on the new so
 
 $ python -m tools.guide.build
 
-== Serve the guide at pinn.runs-on.dev
-A CNAME file in the published folder. The DNS record points the name at GitHub Pages.
 
 == Publish the chapter on the stiffening spring
 The built pages, with the new chapter and the renumbered ones after it.

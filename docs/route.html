@@ -97,7 +97,7 @@ python -m pytest -q</pre></div>
 <label><input type="checkbox" id="r7c"><span><b>Change.</b> Open <a href="questions.html">Questions</a>, choose the Basics filter and answer each one aloud before reading the answer.</span></label>
 <label><input type="checkbox" id="r7d"><span><b>Say.</b> Explain the project to someone who doesn't know what a derivative is.</span></label>
 </section>
-<div class="divider">Day 2 &middot; about 5 h 30 min</div>
+<div class="divider">Day 2 &middot; about 6 h 30 min</div>
 <section class="prose route" id="stop-8">
 <h3>Stop 8 &middot; 45 min</h3>
 <p style="font-size:24px;line-height:1.3;margin-bottom:.5em">Training</p>
@@ -139,9 +139,19 @@ python -m pytest -q</pre></div>
 <label><input type="checkbox" id="r11d"><span><b>Say.</b> Why is c harder to find than k? Why can't m be found at all?</span></label>
 </section>
 <section class="prose route" id="stop-12">
-<h3>Stop 12 &middot; 90 min</h3>
+<h3>Stop 12 &middot; 60 min</h3>
+<p style="font-size:24px;line-height:1.3;margin-bottom:.5em">A spring with no formula</p>
+<label><input type="checkbox" id="rnla"><span><b>Read.</b> <a href="nonlinear.html">Chapter 10</a>, <a href="source.html#pinn/nonlinear.py">nonlinear.py</a> and <a href="source.html#tests/test_nonlinear.py">its tests</a>.</span></label>
+<label><input type="checkbox" id="rnlb"><span><b>Do.</b> Fit the stiffening spring by shooting, then with the linear formula, and compare.</span></label>
+<div class="excerpt"><header><b>Run</b><span>terminal</span></header><pre>python -c "from pinn import nonlinear, classical; from pinn.data import measure; from pinn.models import future_mse; s=nonlinear.Duffing(); d=measure(s); print(future_mse(nonlinear.shoot(s,d)[0],s), future_mse(classical.fit(s.linearised(),d),s))"</pre></div>
+<p><b>Expect.</b> A few millionths for shooting, and about 0.1 for the linear formula, which is worse than answering zero.</p>
+<label><input type="checkbox" id="rnlc"><span><b>Change.</b> Use <code>nonlinear.Duffing(beta=0)</code> in that command. Predict the two numbers before you run it, and say why they must now agree.</span></label>
+<label><input type="checkbox" id="rnld"><span><b>Say.</b> What did the PINN need to change to handle the cube, and what did the classical method need?</span></label>
+</section>
+<section class="prose route" id="stop-13">
+<h3>Stop 13 &middot; 90 min</h3>
 <p style="font-size:24px;line-height:1.3;margin-bottom:.5em">By hand</p>
-<label><input type="checkbox" id="r12a"><span><b>Read.</b> <a href="byhand.html">Chapter 10</a> and <a href="source.html#pinn/scratch.py">scratch.py</a>, with paper.</span></label>
+<label><input type="checkbox" id="r12a"><span><b>Read.</b> <a href="byhand.html">Chapter 11</a> and <a href="source.html#pinn/scratch.py">scratch.py</a>, with paper.</span></label>
 <label><input type="checkbox" id="r12b"><span><b>Do.</b> Derive the three backward lines yourself, starting from "where was z used?".</span></label>
 <div class="excerpt"><header><b>Run</b><span>terminal</span></header><pre>python -m pytest tests/test_scratch.py -q
 node --test tests/engine.test.mjs</pre></div>
@@ -149,10 +159,10 @@ node --test tests/engine.test.mjs</pre></div>
 <label><input type="checkbox" id="r12c"><span><b>Change.</b> Change one sign in <code>backward</code> and see which tests notice. Undo it.</span></label>
 <label><input type="checkbox" id="r12d"><span><b>Say.</b> Why does training a second-order equation need the third derivative of tanh?</span></label>
 </section>
-<section class="prose route" id="stop-13">
-<h3>Stop 13 &middot; 45 min</h3>
+<section class="prose route" id="stop-14">
+<h3>Stop 14 &middot; 45 min</h3>
 <p style="font-size:24px;line-height:1.3;margin-bottom:.5em">The whole thing, aloud</p>
-<label><input type="checkbox" id="r13a"><span><b>Read.</b> <a href="ledger.html">Chapter 11</a>, the <a href="log.html">build log</a> and <a href="questions.html">all the questions</a>.</span></label>
+<label><input type="checkbox" id="r13a"><span><b>Read.</b> <a href="ledger.html">Chapter 12</a>, the <a href="log.html">build log</a> and <a href="questions.html">all the questions</a>.</span></label>
 <label><input type="checkbox" id="r13b"><span><b>Do.</b> Explain each commit in one sentence, in order.</span></label>
 <div class="excerpt"><header><b>Run</b><span>terminal</span></header><pre>git log --reverse --oneline</pre></div>
 <p><b>Expect.</b> You can say why each one came before the next.</p>
@@ -163,10 +173,9 @@ node --test tests/engine.test.mjs</pre></div>
 <div class="prose">
 <p>Each of these is a small, real extension. Write the test first, then the code, then a paragraph for the guide.</p>
 <ol>
-<li><b>A nonlinear spring.</b> Add a <i>k<sub>3</sub>x&sup3;</i> term. The closed form is gone, so make the truth with Runge-Kutta. The least-squares shortcut no longer works, and the PINN changes by one line.</li>
 <li><b>Hard constraints.</b> If the start is known, let the curve be <i>x<sub>0</sub> + v<sub>0</sub>t + t&sup2; N(t)</i>. The start is then exact and one thing fewer has to be learned.</li>
 <li><b>Adaptive collocation.</b> Every 500 steps, move points to where the residual is largest. Try it on &omega; = 60.</li>
-<li><b>Error bars.</b> Train an ensemble of ten PINNs on resampled dots and plot the spread. Compare it with the covariance from <code>classical.py</code>.</li>
+<li><b>Error bars.</b> Train an ensemble of ten PINNs on resampled dots and plot the spread. Compare it with the covariance from <code>classical.py</code>, then do the same on the stiffening spring against the floor in <code>nonlinear.py</code>.</li>
 <li><b>A driven spring.</b> Put a force on the right-hand side, then try to recover the force from the dots.</li>
 </ol>
 </div>

@@ -32,7 +32,7 @@
 <h3>Neither term is enough</h3>
 <p>The equation alone has infinitely many solutions, one for each starting position and velocity. One of them is <i>x = 0</i>, which is also the easiest curve for a fresh network to produce. <a class="srclink" href="source.html#tests/test_losses.py@def test_flat_zero_also_satisfies_the_physics">A test</a> records that its physics loss is exactly zero.</p>
 <p>The dots alone have infinitely many continuations, as chapter 1 showed. Together they leave one. The equation narrows every possible curve to a family with two unknowns, and ten dots are more than enough for two unknowns.</p>
-<p>The network is never told the starting position or velocity. They are implied by the dots. The true curve never appears in the loss either: <a class="srclink" href="source.html#pinn/models.py@osc is used for m, c and k only">only m, c and k</a> are passed in.</p>
+<p>The network is never told the starting position or velocity. They are implied by the dots. The true curve never appears in the loss either: <a class="srclink" href="source.html#pinn/models.py@osc is used for m, c and k">only m, c and k</a> are passed in.</p>
 <h3>Why divide by k</h3>
 <p>With <i>x</i> near 1 and <i>k</i> = 225, the raw residual is in newtons and reaches the hundreds, so its square reaches tens of thousands. The data term is a squared position, below 1. Added together, the dots would be invisible. Dividing by <i>k</i> turns a force into the equivalent displacement, so both terms start with the same units and a similar size. This is <b>nondimensionalisation</b> in its smallest form, and it is worth doing before touching &lambda;. <a class="srclink" href="source.html#pinn/losses.py@Dividing by k">the line</a></p>
 <h3>Where the equation is enforced</h3>
@@ -72,5 +72,6 @@
 <script src="assets/figkit.js"></script>
 <script src="assets/figures.js"></script>
 <script src="assets/figures-results.js"></script>
+<script src="assets/figures-nonlinear.js"></script>
 </body>
 </html>

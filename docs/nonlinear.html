@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A spring with no formula &middot; Ten Dots</title>
+<meta name="description" content="A physics-informed neural network sees ten noisy dots and predicts what comes next. Built from first principles, with every step shown.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 8c2-9 4-9 6 0s4 6 8 0' fill='none' stroke='%232b4cf2' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,400;1,8..60,500&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html">Ten Dots <span>/ field guide</span></a><nav aria-label="Site"><a href="index.html">Contents</a><a href="route.html">Route</a><a href="source.html">Source</a><a href="questions.html">Questions</a><a href="log.html">Build log</a></nav></header>
+<main id="main" class="page">
+<div class="divider">10 &middot; Nonlinear</div>
+<header class="chapter-head"><span class="num">Chapter 10</span><h1>A spring with no formula</h1><p class="lede">Add one cube to the law. The formula is gone, the classical shortcut fails, and the PINN changes by one term.</p></header>
+<div class="prose">
+<p>Every chapter so far had an unfair advantage built in. The spring's motion has a formula, and least squares used it to beat the PINN in both time and accuracy. The <a href="ledger.html">ledger</a> called this the weakest part of the project. This chapter removes the advantage.</p>
+<p>Real springs stiffen when they are stretched far. The simplest law that does this adds one term:</p>
+<div class="eq">m x&Prime; + c x&prime; + k x + &beta; x&sup3; = 0</div>
+<p>This is the <b>Duffing oscillator</b>. With &beta; = 0 it is the spring of chapter 2. With &beta; = 300 the cube adds 300 N/m of pull at x = 1, more than doubling the stiffness at the start. Big swings are now faster than small ones, so the period changes as the motion decays, and no formula for x(t) exists. <a class="srclink" href="source.html#pinn/nonlinear.py@class Duffing:">the spring</a></p>
+</div>
+<figure class="fig" data-fig="duffing">
+<span class="fig-label">FIG_017</span>
+<div class="fig-body"></div>
+<figcaption><b>Same start, different law</b> Both springs start at rest at x = 1 with the same m, c and k. The stiffening one swings faster while the swing is large and drifts out of step with the linear one.</figcaption>
+</figure>
+<div class="prose">
+<h3>What had to change</h3>
+<p><b>The truth.</b> With no formula, the true motion comes from fourth-order Runge-Kutta with a step of 0.2 ms. There is nothing to compare it with directly, so <a class="srclink" href="source.html#tests/test_nonlinear.py@def test_without_the_cube_it_is_the_linear_spring">the tests</a> check what must hold anyway: with &beta; = 0 it reproduces the formula, friction only removes energy, without friction energy is kept, and halving the step changes nothing that matters.</p>
+<p><b>The yardstick.</b> Least squares needed a formula that is linear in two unknowns. Now the integrator is the model and the unknowns are where it starts, x(0) and x&prime;(0). Guess them, integrate, compare with the dots, correct the guess. This is the <b>shooting method</b>. The correction uses Gauss-Newton, and its Jacobian, how the curve moves when the start moves, comes from integrating the <b>variational equations</b> alongside the motion. <a class="srclink" href="source.html#pinn/nonlinear.py@def shoot">shoot</a></p>
+<p><b>The noise floor.</b> Near the true start, a small change of start moves the curve linearly, with those same sensitivities as the matrix. The covariance formula of chapter 7 then applies again with the sensitivities in place of the two basis curves. For a nonlinear model this is the <b>Cram&eacute;r-Rao bound</b>. It is 1.3&nbsp;&times;&nbsp;10<sup>&minus;5</sup> here, about 2.4 times the floor of the linear spring, because a stiffer, faster swing is harder to extrapolate.</p>
+<p><b>The PINN.</b> One term in the residual, <code>+ beta * x**3</code>. The network, the weight of 10, the 60 points, Adam then L-BFGS: all as fixed on the linear spring, and none of it retuned. <a class="srclink" href="source.html#pinn/losses.py@return (m * a + c * v + k * x + beta * x**3) / k">the residual</a></p>
+</div>
+<figure class="fig" data-fig="nonlinear">
+<span class="fig-label">FIG_018</span>
+<div class="fig-body"></div>
+<figcaption><b>Six answers to the same question</b> Pick a method, then switch seeds. The numbers below the plot cover all ten seeds.</figcaption>
+</figure>
+<div class="prose">
+<div class="tablewrap"><table>
+<thead><tr><th>Method</th><th class="num">Median</th><th class="num">Best</th><th class="num">Worst</th></tr></thead>
+<tbody>
+<tr><td>Plain net</td><td class="num">0.46</td><td class="num">0.25</td><td class="num">1.6</td></tr>
+<tr><td>Linear formula, least squares</td><td class="num">0.12</td><td class="num">0.11</td><td class="num">0.12</td></tr>
+<tr><td>Always zero</td><td class="num">0.11</td><td class="num">same</td><td class="num">same</td></tr>
+<tr><td>PINN told the linear law</td><td class="num">0.099</td><td class="num">0.086</td><td class="num">0.1</td></tr>
+<tr><td><b>PINN</b></td><td class="num"><b>5.6&nbsp;&times;&nbsp;10<sup>&minus;6</sup></b></td><td class="num">1.4&nbsp;&times;&nbsp;10<sup>&minus;7</sup></td><td class="num">2.7&nbsp;&times;&nbsp;10<sup>&minus;5</sup></td></tr>
+<tr><td>Shooting</td><td class="num">5.4&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">2.3&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">2.1&nbsp;&times;&nbsp;10<sup>&minus;5</sup></td></tr>
+</tbody></table></div>
+<p class="small">Mean squared error on 0.3 to 1 s, ten seeds, &beta; = 300. Noise floor 1.3&nbsp;&times;&nbsp;10<sup>&minus;5</sup>.</p>
+<h3>What the table says</h3>
+<p><b>The shortcut is now worse than nothing.</b> The linear formula fitted to the same ten dots scores 0.12. Answering zero scores 0.11. Least squares still finds the best linear spring through the dots, and the best linear spring is the wrong one: it starts in step and drifts out of phase.</p>
+<p><b>The PINN and shooting are level.</b> The PINN's median is 5.6&nbsp;&times;&nbsp;10<sup>&minus;6</sup> and shooting's is 5.4&nbsp;&times;&nbsp;10<sup>&minus;6</sup>, a ratio of 1.03. Seed by seed the ratio runs from 0.06 to 2.4, and the PINN is ahead on 5 seeds of 10. On the linear spring it was 1.4 times behind least squares. With ten seeds, "level" is the most that can be said, and it is the claim worth making: an unchanged network, given one more term, matched the classical method once the classical method lost its formula.</p>
+<p><b>Shooting is still faster.</b> A shooting fit takes about a second, most of it a Runge-Kutta loop in plain Python. A PINN takes about 68 seconds. The PINN's advantage is in what had to be written, not in what it costs to run: one term in a loss, against an integrator, its variational equations and a Gauss-Newton loop.</p>
+<p><b>A wrong law still shows itself.</b> Told the linear law, the PINN gets 0.099, close to the linear formula, because it was asked for a linear spring and found one. Its data loss gives it away, as chapter 8 said it would: 0.032, about 300 times the noise variance of 10<sup>&minus;4</sup>, against 7.0&nbsp;&times;&nbsp;10<sup>&minus;5</sup> with the right law.</p>
+<p><b>The plain net</b> scores 0.46. It never knew about springs, so the cube changes nothing for it.</p>
+<h3>A second loophole</h3>
+<p>Nine of the ten PINN runs have a dense residual within a factor of a few of their training residual. Seed 3 reports a physics loss of 2.1&nbsp;&times;&nbsp;10<sup>&minus;6</sup> at its 60 points and 0.032 at 2,000.</p>
+<p>Its future is fine, at 5.9&nbsp;&times;&nbsp;10<sup>&minus;6</sup>. The broken stretch is the first 10 ms. Noise put that seed's first dot 2&sigma; high and its second 2.6&sigma; low. The network starts at 1.02 to reach the first dot and then falls steeply to rejoin the true motion, and it does that between t = 0 and the first collocation point after it, at 17 ms. It is the loophole of chapter 8 again, used to chase a noisy dot instead of to escape the equation.</p>
+<p>The dense residual was added to catch the first loophole. It caught this one without any change, which is the argument for measuring it on every run.</p>
+</div>
+<h2 class="measure">How much cube?</h2>
+<div class="prose">
+<p>&beta; = 300 was chosen from the truth alone, before any network was trained on it. The sweep checks how far the conclusion depends on that choice: five sizes of cube, three seeds each, from none to ten times the headline value.</p>
+</div>
+<figure class="fig" data-fig="sweep">
+<span class="fig-label">FIG_019</span>
+<div class="fig-body"></div>
+<figcaption><b>Turn the cube up</b> The faint curve is the linear formula's best fit to the same dots. Watch it peel away from the truth as &beta; grows.</figcaption>
+</figure>
+<div class="prose">
+<div class="tablewrap"><table>
+<thead><tr><th>&beta;</th><th class="num">PINN, residual / k</th><th class="num">PINN, residual / (k + &beta;)</th><th class="num">Shooting</th><th class="num">Linear formula</th><th class="num">Noise floor</th></tr></thead>
+<tbody>
+<tr><td>0</td><td class="num">3.6&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">3.6&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">2.8&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">2.8&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">5.5&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td></tr>
+<tr><td>100</td><td class="num">6.9&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">8.5&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">5.2&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">0.013</td><td class="num">7.8&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td></tr>
+<tr><td>300</td><td class="num">5.5&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">8.3&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">3.6&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">0.12</td><td class="num">1.3&nbsp;&times;&nbsp;10<sup>&minus;5</sup></td></tr>
+<tr><td>1000</td><td class="num">2.3&nbsp;&times;&nbsp;10<sup>&minus;4</sup></td><td class="num">5.4&nbsp;&times;&nbsp;10<sup>&minus;6</sup></td><td class="num">1.1&nbsp;&times;&nbsp;10<sup>&minus;5</sup></td><td class="num">0.19</td><td class="num">3.6&nbsp;&times;&nbsp;10<sup>&minus;5</sup></td></tr>
+<tr><td>3000</td><td class="num">0.14</td><td class="num">0.093</td><td class="num">5.0&nbsp;&times;&nbsp;10<sup>&minus;5</sup></td><td class="num">0.15</td><td class="num">7.0&nbsp;&times;&nbsp;10<sup>&minus;5</sup></td></tr>
+</tbody></table></div>
+<p class="small">Median future error of three seeds.</p>
+<p><b>Up to &beta; = 300</b> the PINN is level with shooting and the linear formula gets steadily worse. Already at &beta; = 100 it is 2,600 times worse than shooting.</p>
+<p><b>At &beta; = 1000 the PINN falls behind</b>, to 2.3&nbsp;&times;&nbsp;10<sup>&minus;4</sup>. Its loss is honest about it: 8.1&nbsp;&times;&nbsp;10<sup>&minus;5</sup> at the 60 points and 1.3&nbsp;&times;&nbsp;10<sup>&minus;4</sup> densely. Training simply hasn't finished.</p>
+<p><b>At &beta; = 3000 it collapses</b>, to 0.14, about what answering zero scores. The curve doesn't even pass through the dots. This is the failure from chapter 5's weight figure, arriving by a different road. The residual is divided by k, which made it a displacement for the linear spring. At x = 1 the stiffness is now k + &beta;, fourteen times larger, so the physics term is about 200 times louder than it was meant to be, and the dots are drowned out.</p>
+<h3>One fix, decided in advance</h3>
+<p>The rule that made the residual a displacement says to divide by the largest stiffness, k + &beta;, instead. That is one formula, not a tuned number, and the third column applies it to every spring in the sweep. <a class="srclink" href="source.html#experiments/nonlinear.py@elif method == &quot;pinn_scaled&quot;:">the rescaled run</a></p>
+<p>At &beta; = 1000 it brings the PINN back level with shooting, at 5.4&nbsp;&times;&nbsp;10<sup>&minus;6</sup>. Below that it changes little. At &beta; = 3000 the dots are fitted again, but the future still fails, at 0.093. The training residual is 8.7&nbsp;&times;&nbsp;10<sup>&minus;3</sup> and the dense one 0.36. The swing now starts near &omega; = 57, which is chapter 8's fast spring, and 60 points are again too few to stop the network cheating between them. Chapter 8's remedy, more points and sine features, is the next thing to try. It hasn't been run here.</p>
+<p>So the PINN handles the cube until the cube makes the spring fast, and from there on it fails in the ways the earlier chapters already measured. Each failure shows up in a number that is recorded on every run.</p>
+</div>
+<h2 class="measure">Finding the cube</h2>
+<div class="prose">
+<p>The search of chapter 9 takes one more trainable number. &beta; starts at 0, so the search begins by assuming the spring is linear, and the dots have to talk it out of that. &beta; is trained as itself rather than as a logarithm, so that it could stay at zero if the dots said so. <a class="srclink" href="source.html#pinn/inverse.py@beta_100 = torch.tensor">the third parameter</a></p>
+</div>
+<figure class="fig" data-fig="findbeta">
+<span class="fig-label">FIG_020</span>
+<div class="fig-body"></div>
+<figcaption><b>Talking it out of linear</b> The estimate of &beta; during training, seed 0. Compare noise levels.</figcaption>
+</figure>
+<div class="prose">
+<p><b>With perfect dots, the PINN misses.</b> It returns k between 130 and 196 and &beta; between 356 and 484, against 225 and 300. Its future error is between 2.6&nbsp;&times;&nbsp;10<sup>&minus;3</sup> and 0.035, a thousand times worse than when the law is given.</p>
+<p>To tell whether the dots or the PINN are at fault, the classical inverse fits all five unknowns at once, x(0), x&prime;(0), c, k and &beta;, by Levenberg-Marquardt from the same poor guesses. <a class="srclink" href="source.html#pinn/nonlinear.py@def fit_law">fit_law</a> On perfect dots it lands on the truth to every printed digit. The information is in the dots, and the PINN didn't get it out.</p>
+<p><b>Why it stops short.</b> The bound from chapter 7, extended to all five unknowns, gives at 1% noise a spread of &plusmn;46 for k and &plusmn;89 for &beta;, with a correlation of -0.997. The dots see one combination well, k + 0.51&thinsp;&beta;, which is roughly the average stiffness over the swings in the first 0.3 s. They hardly see the other. Every PINN answer has that combination between 378 and 378, against a true 379. It found the direction the data sees and drifted along the one it doesn't, because along that line the curve barely changes and the loss gives almost no push.</p>
+<p><b>With 1% noise, both methods miss in the same way.</b> The classical fit returns k from 186 to 315 and &beta; from 121 to 384. The PINN returns k from 113 to 197 and &beta; from 356 to 521. Both keep the combination within a few units of the truth. Here the limit is the data. Ten dots in 0.3 s can say how stiff the spring is, and with noise they can't say how much of that stiffness comes from the cube.</p>
+<p>Chapter 9 found c harder to pin down than k because friction barely shows in 0.3 s. This is the same lesson, sharper: report the combination the data determines, and the spread along the one it doesn't.</p>
+</div>
+<div class="qa">
+<div class="row"><span class="lab">IN:</span><span class="q">Does a PINN still work when there is no formula?</span></div>
+<div class="row"><span class="lab">OUT:</span><div class="a"><p>On a Duffing oscillator, which has no closed form, an unchanged PINN with one extra term in the residual matched a shooting method, the classical answer, over ten seeds: 5.6&nbsp;&times;&nbsp;10<sup>&minus;6</sup> against 5.4&nbsp;&times;&nbsp;10<sup>&minus;6</sup>. The least-squares shortcut I had used on the linear spring became worse than predicting zero. Two caveats. The residual's scaling has to follow the stiffness, or a strong cube drowns out the data. And when I also asked it to find the cube's coefficient, the dots determined only one combination of k and &beta;. With perfect data a classical fit recovered both and the PINN didn't, so I would report that combination and its spread, not the two numbers.</p></div></div>
+</div>
+
+<nav class="pager measure" aria-label="Chapters"><a href="inverse.html">&larr; 09 &middot; Inverse</a><a href="byhand.html">11 &middot; By hand &rarr;</a></nav>
+</main>
+<footer class="foot"><span>Ten Dots / field guide</span><span><a href="https://github.com/JeyaVardhan-L/Physics-informed-neural-network">Repository</a><a href="index.html">Contents</a><a href="source.html">Source</a><a href="questions.html">Questions</a></span></footer>
+<script src="assets/site.js"></script>
+<script src="assets/engine.js"></script>
+<script src="assets/results-data.js"></script>
+<script src="assets/figkit.js"></script>
+<script src="assets/figures.js"></script>
+<script src="assets/figures-results.js"></script>
+<script src="assets/figures-nonlinear.js"></script>
+</body>
+</html>
