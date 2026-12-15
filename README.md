@@ -6,6 +6,8 @@ This repository trains two identical neural networks on those ten dots. One sees
 
 **Read the guide: https://pinn.runs-on.dev**. It has interactive figures, including both networks training live in the page.
 
+![Two networks trained on the same ten dots: the plain one wanders off, the PINN follows the true spring](docs/assets/cover.svg)
+
 ## Results
 
 Mean squared error on 0.3 to 1 s, over ten seeds (each with its own noise and starting weights).
@@ -55,14 +57,29 @@ Add a cube to the law, `m x'' + c x' + k x + beta x^3 = 0` with `beta = 300`, an
 | `experiments/`, `results/` | every experiment and its recorded numbers |
 | `docs/`, `tools/guide/` | the field guide and the script that builds it |
 
+## How this was built
+
+I started from Ben Moseley's damped-oscillator tutorial (see References). The code, tests, experiments and the guide were then developed with Claude, Anthropic's AI assistant, working from that starting point. The first 30 commits were made in one sitting from the finished work, which is why many are seconds apart and why their timestamps say nothing about how long each step took. Commits after that are made as the work happens.
+
+<!-- Add in your own words: what you wrote or derived yourself, what you changed after reading the generated code, and one thing that went wrong. -->
+
+## Limitations
+
+- One dimension and one equation. Nothing here shows the method working on turbulence or shocks.
+- The PINN gives a curve and no error bar. Least squares and the shooting method both give a covariance.
+- The recorded results were made with versions that may differ from `requirements.lock`, which records the versions used for the last verification. Older results files carry no environment record (new runs write one to `results/meta/`), and last digits change across PyTorch versions.
+- Reproducing the tables takes hours (`python -m experiments.*`). The test suite takes about 40 s in CI and a few minutes on a laptop.
+- It is a worked example, not a library. The API is shaped around this one experiment, and there are no type hints.
+
 ## Run it
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # Linux and macOS: source .venv/bin/activate
-pip install -r requirements.txt
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # optional: CPU-only, much smaller
+pip install -r requirements-dev.txt
 
-python -m pytest -q             # about two minutes
+python -m pytest -q             # about 40 s in CI, a few minutes on a laptop
 node --test tests/engine.test.mjs
 
 python -m experiments.headline  # ten seeds, five methods
@@ -82,3 +99,7 @@ python -m http.server -d docs 8000
 - Krishnapriyan et al. *Characterizing possible failure modes in physics-informed neural networks.* NeurIPS, 2021.
 - Wang, Teng, Perdikaris. *Understanding and mitigating gradient flow pathologies in physics-informed neural networks.* SIAM Journal on Scientific Computing, 2021.
 - Moseley. *So, what is a physics-informed neural network?* 2021. The damped oscillator as a teaching example.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
