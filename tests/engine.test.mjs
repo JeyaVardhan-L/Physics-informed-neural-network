@@ -41,3 +41,10 @@ test("training lowers the future error", () => {
   console.log("future mse", mse, run.parts);
   assert.ok(mse < 5e-3);
 });
+
+test("seed 0 is a seed, not a missing value", () => {
+  const first = (seed) => Array.from(new Engine.Net({ width: 6, depth: 3, seed }).W[0]);
+  assert.notDeepStrictEqual(first(0), first(1));
+  assert.deepStrictEqual(first(0), first(0));
+  assert.deepStrictEqual(first(undefined), first(1)); // the documented default
+});

@@ -1,6 +1,5 @@
 import numpy as np
 
-from pinn import classical
 from pinn.data import measure
 from pinn.models import future_mse, train_pinn, train_plain
 from pinn.physics import Oscillator

@@ -38,6 +38,8 @@ def discover(
     return to 0. The search can then answer "is the spring linear?" as well as
     "how stiff is it?". It is stepped in units of 100.
     """
+    if c_guess <= 0 or k_guess <= 0:
+        raise ValueError("c_guess and k_guess must be > 0 (they are trained as logarithms)")
     net = MLP(t_max=T_END, seed=seed)
     t, x = column(data.t), column(data.x)
     t_col = column(np.linspace(0, T_END, n_collocation))

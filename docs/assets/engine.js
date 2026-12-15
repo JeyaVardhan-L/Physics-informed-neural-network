@@ -41,18 +41,21 @@
     return out;
   }
 
+  /* 0 is a real value for a seed, so test for undefined and not for falsy. */
+  function opt(v, d) { return v === undefined ? d : v; }
+
   function measure(osc, opts) {
     opts = opts || {};
-    var r = rng(opts.seed || 0), noise = opts.noise === undefined ? 0.01 : opts.noise;
-    var t = linspace(0, opts.tMax || 0.3, opts.n || 10);
+    var r = rng(opt(opts.seed, 0)), noise = opt(opts.noise, 0.01);
+    var t = linspace(0, opt(opts.tMax, 0.3), opt(opts.n, 10));
     return { t: t, x: t.map(function (q) { return osc.x(q) + noise * r.normal(); }) };
   }
 
   /* ---- the network ---- */
   function Net(opts) {
     opts = opts || {};
-    var width = opts.width || 24, depth = opts.depth || 3, r = rng(opts.seed || 1);
-    this.tMax = opts.tMax || 1;
+    var width = opt(opts.width, 24), depth = opt(opts.depth, 3), r = rng(opt(opts.seed, 1));
+    this.tMax = opt(opts.tMax, 1);
     this.sizes = [1];
     for (var d = 0; d < depth; d++) this.sizes.push(width);
     this.sizes.push(1);
@@ -188,7 +191,7 @@
     this.weight = opts.weight === undefined ? 10 : opts.weight;
     this.phys = opts.phys || opts.osc;
     this.tCol = opts.tCol || linspace(0, 1, opts.nCol || 60);
-    this.steps = opts.steps || 4000; this.lr = opts.lr || 3e-3;
+    this.steps = opts.steps || 4000; /* 0 steps would divide by zero below */ this.lr = opt(opts.lr, 3e-3);
     this.net = new Net({ width: opts.width, depth: opts.depth, seed: opts.seed });
     this.adam = new Adam(this.net, this.lr);
     this.step = 0; this.history = []; this.parts = null;
