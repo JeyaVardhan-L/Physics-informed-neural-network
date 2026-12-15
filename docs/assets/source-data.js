@@ -875,6 +875,8 @@ window.SOURCE = [
 "    return to 0. The search can then answer \"is the spring linear?\" as well as",
 "    \"how stiff is it?\". It is stepped in units of 100.",
 "    \"\"\"",
+"    if c_guess <= 0 or k_guess <= 0:",
+"        raise ValueError(\"c_guess and k_guess must be > 0 (they are trained as logarithms)\")",
 "    net = MLP(t_max=T_END, seed=seed)",
 "    t, x = column(data.t), column(data.x)",
 "    t_col = column(np.linspace(0, T_END, n_collocation))",
@@ -883,7 +885,7 @@ window.SOURCE = [
 "note": "<p>The guesses are poor on purpose: c is off by a factor of 3 and k by more than 2.</p><p><code>beta_guess</code> is for the nonlinear spring of chapter 10. Left at <code>None</code>, beta is a constant zero with no gradient and the linear search is exactly as before.</p>"
 },
 {
-"line": 45,
+"line": 47,
 "code": [
 "    # Train the logarithms. c and k then stay positive whatever the optimiser",
 "    # does, and a step means \"a few percent\" for both even though k is 75 times",
@@ -897,7 +899,7 @@ window.SOURCE = [
 "note": "<p>A change of variable that enforces positivity with no constraints. It also fixes the scale: Adam moves every parameter by about the same amount per step, and c and k differ by a factor of 75.</p>"
 },
 {
-"line": 53,
+"line": 55,
 "code": [
 "    def terms():",
 "        nonlocal calls",
@@ -912,7 +914,7 @@ window.SOURCE = [
 "note": "<p>The same two loss terms as always. <code>c</code> and <code>k</code> are now tensors with gradients, so <code>backward()</code> reaches them too.</p>"
 },
 {
-"line": 62,
+"line": 64,
 "code": [
 "        r = (acc + c * vel + k * pos + beta * pos**3) / k_guess",
 "        return {\"data\": data_loss(net, t, x), \"physics\": torch.mean(r**2)}",
@@ -922,7 +924,7 @@ window.SOURCE = [
 "note": "<p>Divided by a fixed number. Dividing by the trainable <code>k</code> would change the exchange rate between the two loss terms while <code>k</code> is being searched for.</p>"
 },
 {
-"line": 66,
+"line": 68,
 "code": [
 "    history = fit([*net.parameters(), *found], terms, {\"data\": 1.0, \"physics\": weight}, **fit_options)",
 "    c, k = float(log_c.detach().exp()), float(log_k.detach().exp())",
@@ -1506,10 +1508,13 @@ window.SOURCE = [
 "    return out;",
 "  }",
 "",
+"  /* 0 is a real value for a seed, so test for undefined and not for falsy. */",
+"  function opt(v, d) { return v === undefined ? d : v; }",
+"",
 "  function measure(osc, opts) {",
 "    opts = opts || {};",
-"    var r = rng(opts.seed || 0), noise = opts.noise === undefined ? 0.01 : opts.noise;",
-"    var t = linspace(0, opts.tMax || 0.3, opts.n || 10);",
+"    var r = rng(opt(opts.seed, 0)), noise = opt(opts.noise, 0.01);",
+"    var t = linspace(0, opt(opts.tMax, 0.3), opt(opts.n, 10));",
 "    return { t: t, x: t.map(function (q) { return osc.x(q) + noise * r.normal(); }) };",
 "  }",
 ""
@@ -1517,13 +1522,13 @@ window.SOURCE = [
 "note": "<p>Named after NumPy's, with the same end points.</p>"
 },
 {
-"line": 51,
+"line": 54,
 "code": [
 "  /* ---- the network ---- */",
 "  function Net(opts) {",
 "    opts = opts || {};",
-"    var width = opts.width || 24, depth = opts.depth || 3, r = rng(opts.seed || 1);",
-"    this.tMax = opts.tMax || 1;",
+"    var width = opt(opts.width, 24), depth = opt(opts.depth, 3), r = rng(opt(opts.seed, 1));",
+"    this.tMax = opt(opts.tMax, 1);",
 "    this.sizes = [1];",
 "    for (var d = 0; d < depth; d++) this.sizes.push(width);",
 "    this.sizes.push(1);",
@@ -1546,7 +1551,7 @@ window.SOURCE = [
 "note": "<p>Weights live in flat <code>Float64Array</code>s. Buffers are allocated once and reused, because allocating inside the training loop would keep the garbage collector busy.</p>"
 },
 {
-"line": 74,
+"line": 77,
 "code": [
 "  /* One time in; x, x' and x'' out. Intermediate values stay in this.buf. */",
 "  Net.prototype.forward = function (t) {",
@@ -1578,7 +1583,7 @@ window.SOURCE = [
 "note": "<p>One sample at a time. NumPy works on the whole batch with matrix products, and here the loops are explicit. The arithmetic is identical.</p>"
 },
 {
-"line": 100,
+"line": 103,
 "code": [
 "  /* Add this point's gradients. g = dL/dx, g1 = dL/dx', g2 = dL/dx''. */",
 "  Net.prototype.backward = function (g, g1, g2) {",
@@ -1613,7 +1618,7 @@ window.SOURCE = [
 "note": "<p>The same three adjoints as in the NumPy version. <code>+=</code> accumulates over samples.</p>"
 },
 {
-"line": 129,
+"line": 132,
 "code": [
 "  Net.prototype.zeroGrad = function () {",
 "    this.gW.forEach(function (a) { a.fill(0); });",
@@ -1632,7 +1637,7 @@ window.SOURCE = [
 "note": "<p>Gradients accumulate, so they must be cleared before each evaluation.</p>"
 },
 {
-"line": 142,
+"line": 145,
 "code": [
 "  /* mean((x - dots)^2) + weight * mean(r^2), and its gradient. */",
 "  Net.prototype.lossAndGrads = function (data, tCol, phys, weight) {",
@@ -1661,7 +1666,7 @@ window.SOURCE = [
 "note": "<p>With <code>weight = 0</code> the second half is skipped and this is the plain net.</p>"
 },
 {
-"line": 165,
+"line": 168,
 "code": [
 "  /* ---- Adam ---- */",
 "  function Adam(net, lr) {",
@@ -1687,7 +1692,7 @@ window.SOURCE = [
 "note": "<p>The same update as <code>scratch.py</code>.</p>"
 },
 {
-"line": 185,
+"line": 188,
 "code": [
 "  /* A training run that advances a few steps at a time, so a page can draw. */",
 "  function Trainer(opts) {",
@@ -1695,7 +1700,7 @@ window.SOURCE = [
 "    this.weight = opts.weight === undefined ? 10 : opts.weight;",
 "    this.phys = opts.phys || opts.osc;",
 "    this.tCol = opts.tCol || linspace(0, 1, opts.nCol || 60);",
-"    this.steps = opts.steps || 4000; this.lr = opts.lr || 3e-3;",
+"    this.steps = opts.steps || 4000; /* 0 steps would divide by zero below */ this.lr = opt(opts.lr, 3e-3);",
 "    this.net = new Net({ width: opts.width, depth: opts.depth, seed: opts.seed });",
 "    this.adam = new Adam(this.net, this.lr);",
 "    this.step = 0; this.history = []; this.parts = null;",
@@ -1724,7 +1729,7 @@ window.SOURCE = [
 "note": "<p><code>advance(n)</code> does a few steps and returns, so the page can draw a frame and stay responsive.</p>"
 },
 {
-"line": 216,
+"line": 219,
 "code": [
 "  var api = { oscillator: oscillator, rng: rng, linspace: linspace, measure: measure, Net: Net, Adam: Adam, Trainer: Trainer };",
 "  if (typeof module !== \"undefined\" && module.exports) module.exports = api;",
@@ -1747,6 +1752,8 @@ window.SOURCE = [
 "",
 "import json",
 "import os",
+"import platform",
+"import subprocess",
 "from concurrent.futures import ProcessPoolExecutor",
 "from pathlib import Path",
 "",
@@ -1758,7 +1765,7 @@ window.SOURCE = [
 "note": "<p>Every number in the guide comes out of a JSON file written by <code>save</code>.</p>"
 },
 {
-"line": 12,
+"line": 14,
 "code": [
 "RESULTS = Path(__file__).resolve().parent.parent / \"results\"",
 "",
@@ -1774,7 +1781,7 @@ window.SOURCE = [
 "note": "<p>The seeds used for tuning and the seeds used for reporting don't overlap.</p>"
 },
 {
-"line": 22,
+"line": 24,
 "code": [
 "def curve(predict):",
 "    return [round(float(x), 5) for x in predict(CURVE_T)]",
@@ -1784,7 +1791,7 @@ window.SOURCE = [
 "note": "<p>Predictions on a fixed grid, rounded, for the figures.</p>"
 },
 {
-"line": 26,
+"line": 28,
 "code": [
 "def run(job, arguments, workers=None):",
 "    \"\"\"Call job(*args) for every args tuple, one process each, in order.\"\"\"",
@@ -1803,7 +1810,7 @@ window.SOURCE = [
 "note": "<p>One process per run. Futures are collected in order, so the rows come out in the same order every time.</p>"
 },
 {
-"line": 39,
+"line": 41,
 "code": [
 "def _single_thread():",
 "    # The tensors are tiny. Several threads per process only fight each other.",
@@ -1816,20 +1823,48 @@ window.SOURCE = [
 "note": "<p>Eight processes with twelve threads each would spend their time fighting over the same cores. The tensors are far too small to benefit.</p>"
 },
 {
-"line": 46,
+"line": 48,
 "code": [
 "def save(name, payload):",
 "    RESULTS.mkdir(exist_ok=True)",
 "    path = RESULTS / f\"{name}.json\"",
 "    path.write_text(json.dumps(payload, indent=1) + \"\\n\", encoding=\"utf-8\", newline=\"\\n\")",
 "    print(\"wrote\", path.name)",
+"    _save_environment(name)",
+"",
+"",
+"def _save_environment(name):",
+"    \"\"\"Record what produced results/<name>.json, next to it, in results/meta/.",
+"",
+"    Kept apart from the results themselves so the guide builder reads them unchanged.",
+"    \"\"\"",
+"    import torch",
+"",
+"    def git(*args):",
+"        try:",
+"            return subprocess.run([\"git\", *args], capture_output=True, text=True, check=True).stdout.strip()",
+"        except (OSError, subprocess.CalledProcessError):",
+"            return None",
+"",
+"    meta = {",
+"        \"torch\": torch.__version__,",
+"        \"numpy\": np.__version__,",
+"        \"python\": platform.python_version(),",
+"        \"platform\": platform.platform(),",
+"        \"machine\": platform.machine(),",
+"        \"commit\": git(\"rev-parse\", \"HEAD\"),",
+"        \"uncommitted_changes\": bool(git(\"status\", \"--porcelain\")),",
+"    }",
+"    folder = RESULTS / \"meta\"",
+"    folder.mkdir(exist_ok=True)",
+"    (folder / f\"{name}.json\").write_text(json.dumps(meta, indent=1) + \"\\n\", encoding=\"utf-8\", newline=\"\\n\")",
 "",
 ""
 ],
 "note": "<p>Newlines are fixed to <code>\\n</code>, so the files are the same on Windows and Linux.</p>"
 },
 {
-"line": 53,
+"line": 83,
 "code": [
 "def median(rows, key=\"mse\", **match):",
 "    values = [r[key] for r in rows if all(r[k] == v for k, v in match.items())]",
@@ -1883,12 +1918,14 @@ window.SOURCE = [
 "    elif method == \"classical\":",
 "        predict = classical.fit(OSC, data)",
 "    elif method == \"zero\":",
-"        predict = lambda t: 0 * t  # noqa: E731  (a net that says \"it has stopped\")"
+"        predict = lambda t: 0 * t  # noqa: E731  (a net that says \"it has stopped\")",
+"    else:",
+"        raise ValueError(f\"unknown method {method!r}\")"
 ],
 "note": "<p>One method, one seed. Each seed gets its own noise and its own starting weights, so the spread covers both.</p>"
 },
 {
-"line": 32,
+"line": 34,
 "code": [
 "    row = {\"method\": method, \"seed\": seed, \"mse\": future_mse(predict, OSC)}",
 "    if history:",
@@ -1905,7 +1942,7 @@ window.SOURCE = [
 "note": "<p>Full curves are saved only for seeds 0 to 2, which keeps the file small.</p>"
 },
 {
-"line": 43,
+"line": 45,
 "code": [
 "if __name__ == \"__main__\":",
 "    methods = [\"plain\", \"plain_lbfgs\", \"pinn\", \"classical\", \"zero\"]",
@@ -2248,6 +2285,8 @@ window.SOURCE = [
 "        predict = classical.fit(spring.linearised(), data)",
 "    elif method == \"zero\":",
 "        predict = lambda t: 0 * t  # noqa: E731",
+"    else:",
+"        raise ValueError(f\"unknown method {method!r}\")",
 "    row[\"mse\"] = future_mse(predict, spring)",
 "    if history:",
 "        row[\"data_loss\"] = history[-1][\"data\"]",
@@ -2259,7 +2298,7 @@ window.SOURCE = [
 "note": "<p>The classical answer when there is no formula.</p>"
 },
 {
-"line": 65,
+"line": 67,
 "code": [
 "        row[\"dense_residual\"] = dense_residual(net, spring)",
 "    if seed < 3:",
@@ -2292,7 +2331,7 @@ window.SOURCE = [
 "note": "<p>Measured against the true law even for <code>pinn_linear</code>, which was told a different one.</p>"
 },
 {
-"line": 92,
+"line": 94,
 "code": [
 "def sweep():",
 "    springs = {b: Duffing(beta=b) for b in BETAS}",
@@ -2310,7 +2349,7 @@ window.SOURCE = [
 "note": "<p>The same three methods at five sizes of the cube, from none to ten times the headline value.</p>"
 },
 {
-"line": 104,
+"line": 106,
 "code": [
 "def inverse_job(method, noise, seed):",
 "    data = measure(SPRING, seed=seed, noise=noise)",
@@ -2333,7 +2372,7 @@ window.SOURCE = [
 "note": "<p>c and k start from the same poor guesses as chapter 9, and beta starts at 0: the search begins by assuming the spring is linear. The classical fit starts from the same place.</p>"
 },
 {
-"line": 121,
+"line": 123,
 "code": [
 "def inverse():",
 "    jobs = [(m, noise, s) for m in (\"pinn\", \"fit_law\") for noise in (0.0, 0.01) for s in FEW_SEEDS]",
@@ -2892,7 +2931,6 @@ window.SOURCE = [
 "code": [
 "import numpy as np",
 "",
-"from pinn import classical",
 "from pinn.data import measure",
 "from pinn.models import future_mse, train_pinn, train_plain",
 "from pinn.physics import Oscillator",
@@ -2904,7 +2942,7 @@ window.SOURCE = [
 "note": "<p>End-to-end checks, kept short enough to run on every push.</p>"
 },
 {
-"line": 11,
+"line": 10,
 "code": [
 "def test_training_lowers_the_loss():",
 "    result = train_plain(measure(OSC), adam_steps=300)",
@@ -2915,7 +2953,7 @@ window.SOURCE = [
 "note": "<p>The weakest claim a training loop has to meet.</p>"
 },
 {
-"line": 16,
+"line": 15,
 "code": [
 "def test_same_seed_same_result():",
 "    options = dict(adam_steps=50, lbfgs_steps=20)",
@@ -2928,7 +2966,7 @@ window.SOURCE = [
 "note": "<p>Bit for bit, on the same machine.</p>"
 },
 {
-"line": 23,
+"line": 22,
 "code": [
 "def test_scoring_the_truth_gives_zero():",
 "    assert future_mse(OSC.position, OSC) == 0",
@@ -2938,7 +2976,7 @@ window.SOURCE = [
 "note": "<p>A score that isn't zero for the right answer would make every comparison meaningless.</p>"
 },
 {
-"line": 27,
+"line": 26,
 "code": [
 "def test_physics_beats_no_physics():",
 "    # Shortened training, so the bar is loose. The full numbers live in results/.",
@@ -3131,6 +3169,13 @@ window.SOURCE = [
 "  const mse = run.futureMse();",
 "  console.log(\"future mse\", mse, run.parts);",
 "  assert.ok(mse < 5e-3);",
+"});",
+"",
+"test(\"seed 0 is a seed, not a missing value\", () => {",
+"  const first = (seed) => Array.from(new Engine.Net({ width: 6, depth: 3, seed }).W[0]);",
+"  assert.notDeepStrictEqual(first(0), first(1));",
+"  assert.deepStrictEqual(first(0), first(0));",
+"  assert.deepStrictEqual(first(undefined), first(1)); // the documented default",
 "});"
 ],
 "note": "<p>A smoke test: a full training run must end with a small error.</p>"
