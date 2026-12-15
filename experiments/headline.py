@@ -29,6 +29,8 @@ def job(method, seed):
         predict = classical.fit(OSC, data)
     elif method == "zero":
         predict = lambda t: 0 * t  # noqa: E731  (a net that says "it has stopped")
+    else:
+        raise ValueError(f"unknown method {method!r}")
     row = {"method": method, "seed": seed, "mse": future_mse(predict, OSC)}
     if history:
         row["data_loss"] = history[-1]["data"]

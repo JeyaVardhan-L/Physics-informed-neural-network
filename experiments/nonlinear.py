@@ -55,6 +55,8 @@ def job(method, seed, spring=SPRING):
         predict = classical.fit(spring.linearised(), data)
     elif method == "zero":
         predict = lambda t: 0 * t  # noqa: E731
+    else:
+        raise ValueError(f"unknown method {method!r}")
     row["mse"] = future_mse(predict, spring)
     if history:
         row["data_loss"] = history[-1]["data"]

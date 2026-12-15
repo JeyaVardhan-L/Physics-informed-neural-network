@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from pinn.nonlinear import Duffing
+
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
@@ -47,96 +49,128 @@ def load_results():
     return out
 
 
+def _walk(table, prefix, value):
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            _walk(table, f"{prefix}.{key}", inner)
+    elif isinstance(value, (int, float)):
+        table[prefix] = value
+
+
+def _headline(table, payload):
+    """Numbers from results/headline.json."""
+    _walk(table, "headline", {k: v for k, v in payload.items() if k not in ("rows", "t", "truth")})
+    ratios = payload["ratio_per_seed"]
+    table["headline.ratio_min"], table["headline.ratio_max"] = min(ratios), max(ratios)
+    table["headline.ratio_median"] = statistics.median(ratios)
+    m = payload["median_mse"]
+    table["headline.vs_zero"] = m["zero"] / m["pinn"]
+    table["headline.ratio_lbfgs"] = m["plain_lbfgs"] / m["pinn"]
+    table["headline.vs_floor"] = m["pinn"] / m["classical"]
+    for method in m:
+        values = [r["mse"] for r in payload["rows"] if r["method"] == method]
+        table[f"headline.min.{method}"], table[f"headline.max.{method}"] = min(values), max(values)
+        seconds = [r["seconds"] for r in payload["rows"] if r["method"] == method and "seconds" in r]
+        if seconds:
+            table[f"headline.seconds.{method}"] = statistics.median(seconds)
+        data = [r["data_loss"] for r in payload["rows"] if r["method"] == method and "data_loss" in r]
+        if data:
+            table[f"headline.data_loss.{method}"] = statistics.median(data)
+
+
+def _nonlinear(table, payload):
+    """Numbers from results/nonlinear.json."""
+    _walk(table, "nonlinear", {k: v for k, v in payload.items() if k not in ("rows", "t", "truth", "linear_truth")})
+    m = payload["median_mse"]
+    for method in m:
+        for key in ("mse", "data_loss", "physics_loss", "dense_residual", "seconds"):
+            values = [r[key] for r in payload["rows"] if r["method"] == method and key in r]
+            if values:
+                table[f"nonlinear.{key}.{method}"] = statistics.median(values)
+                table[f"nonlinear.{key}.{method}.min"] = min(values)
+                table[f"nonlinear.{key}.{method}.max"] = max(values)
+    # The PINN run whose dense residual most exceeds its training residual.
+    worst = max((r for r in payload["rows"] if r["method"] == "pinn"), key=lambda r: r["dense_residual"] / r["physics_loss"])
+    for key in ("seed", "mse", "physics_loss", "dense_residual", "data_loss"):
+        table[f"nonlinear.cheat.{key}"] = worst[key]
+    table["nonlinear.vs_shooting"] = m["pinn"] / m["shooting"]
+    pinn = {r["seed"]: r["mse"] for r in payload["rows"] if r["method"] == "pinn"}
+    shot = {r["seed"]: r["mse"] for r in payload["rows"] if r["method"] == "shooting"}
+    ratios = [pinn[seed] / shot[seed] for seed in pinn]
+    table["nonlinear.pinn_wins"] = sum(r < 1 for r in ratios)
+    table["nonlinear.ratio_min"], table["nonlinear.ratio_max"] = min(ratios), max(ratios)
+    table["nonlinear.vs_zero"] = m["zero"] / m["pinn"]
+    table["nonlinear.linear_vs_pinn"] = m["linear_ls"] / m["pinn"]
+    table["nonlinear.linear_vs_zero"] = m["linear_ls"] / m["zero"]
+
+
+def _sweep(table, payload):
+    """Numbers from results/nonlinear_sweep.json."""
+    _walk(table, "sweep.floor", payload["floors"])
+    for beta in {r["beta"] for r in payload["rows"]}:
+        for method in {r["method"] for r in payload["rows"]}:
+            values = [r["mse"] for r in payload["rows"] if r["beta"] == beta and r["method"] == method]
+            table[f"sweep.{beta:g}.{method}"] = statistics.median(values)
+            table[f"sweep.{beta:g}.{method}.max"] = max(values)
+        for method in ("pinn", "pinn_scaled"):
+            for key in ("physics_loss", "dense_residual", "data_loss"):
+                values = [r[key] for r in payload["rows"] if r["beta"] == beta and r["method"] == method]
+                table[f"sweep.{beta:g}.{method}.{key}"] = statistics.median(values)
+
+
+def _inverse(table, payload):
+    """Numbers from results/inverse.json."""
+    for noise in {r["noise"] for r in payload}:
+        for key in ("c", "k", "mse"):
+            values = [r[key] for r in payload if r["noise"] == noise]
+            table[f"inverse.{noise}.{key}.min"] = min(values)
+            table[f"inverse.{noise}.{key}.max"] = max(values)
+            table[f"inverse.{noise}.{key}"] = statistics.median(values)
+
+
+def _findlaw(table, payload):
+    """Numbers from results/nonlinear_inverse.json."""
+    _walk(table, "findlaw", {k: v for k, v in payload.items() if k != "rows"})
+    rows, slope = payload["rows"], payload["slope"]
+    for row in rows:
+        row = dict(row, combo=row["k"] + slope * row["beta"])
+        for key in ("c", "k", "beta", "mse", "combo"):
+            name_key = f"findlaw.{row['method']}.{row['noise']}.{key}"
+            table[f"{name_key}.min"] = min(table.get(f"{name_key}.min", row[key]), row[key])
+            table[f"{name_key}.max"] = max(table.get(f"{name_key}.max", row[key]), row[key])
+    truth = Duffing()  # the spring experiments/nonlinear.py measures
+    table["findlaw.truth_combo"] = truth.k + slope * truth.beta
+
+
+def _ablation(table, name, payload):
+    """Medians per setting from one results/ablation_*.json."""
+    rows = payload["rows"] if isinstance(payload, dict) else payload
+    short = name.replace("ablation_", "")
+    for setting in {r["setting"] for r in rows}:
+        for key in ("mse", "classical", "data_loss", "physics_loss", "dense_residual", "seconds"):
+            values = [r[key] for r in rows if r["setting"] == setting]
+            table[f"{short}.{setting}.{key}"] = statistics.median(values)
+            table[f"{short}.{setting}.{key}.max"] = max(values)
+            table[f"{short}.{setting}.{key}.min"] = min(values)
+
+
+EXTRACTORS = {
+    "headline": _headline,
+    "nonlinear": _nonlinear,
+    "nonlinear_sweep": _sweep,
+    "inverse": _inverse,
+    "nonlinear_inverse": _findlaw,
+}
+
+
 def numbers(results):
     """Flat lookup for {{...}}. Ablations become name.setting.key medians."""
     table = {}
-
-    def walk(prefix, value):
-        if isinstance(value, dict):
-            for key, inner in value.items():
-                walk(f"{prefix}.{key}", inner)
-        elif isinstance(value, (int, float)):
-            table[prefix] = value
-
     for name, payload in results.items():
-        if name == "headline":
-            walk("headline", {k: v for k, v in payload.items() if k not in ("rows", "t", "truth")})
-            ratios = payload["ratio_per_seed"]
-            table["headline.ratio_min"], table["headline.ratio_max"] = min(ratios), max(ratios)
-            table["headline.ratio_median"] = statistics.median(ratios)
-            m = payload["median_mse"]
-            table["headline.vs_zero"] = m["zero"] / m["pinn"]
-            table["headline.ratio_lbfgs"] = m["plain_lbfgs"] / m["pinn"]
-            table["headline.vs_floor"] = m["pinn"] / m["classical"]
-            for method in m:
-                values = [r["mse"] for r in payload["rows"] if r["method"] == method]
-                table[f"headline.min.{method}"], table[f"headline.max.{method}"] = min(values), max(values)
-                seconds = [r["seconds"] for r in payload["rows"] if r["method"] == method and "seconds" in r]
-                if seconds:
-                    table[f"headline.seconds.{method}"] = statistics.median(seconds)
-                data = [r["data_loss"] for r in payload["rows"] if r["method"] == method and "data_loss" in r]
-                if data:
-                    table[f"headline.data_loss.{method}"] = statistics.median(data)
-        elif name == "nonlinear":
-            walk("nonlinear", {k: v for k, v in payload.items() if k not in ("rows", "t", "truth", "linear_truth")})
-            m = payload["median_mse"]
-            for method in m:
-                for key in ("mse", "data_loss", "physics_loss", "dense_residual", "seconds"):
-                    values = [r[key] for r in payload["rows"] if r["method"] == method and key in r]
-                    if values:
-                        table[f"nonlinear.{key}.{method}"] = statistics.median(values)
-                        table[f"nonlinear.{key}.{method}.min"] = min(values)
-                        table[f"nonlinear.{key}.{method}.max"] = max(values)
-            # The PINN run whose dense residual most exceeds its training residual.
-            worst = max((r for r in payload["rows"] if r["method"] == "pinn"), key=lambda r: r["dense_residual"] / r["physics_loss"])
-            for key in ("seed", "mse", "physics_loss", "dense_residual", "data_loss"):
-                table[f"nonlinear.cheat.{key}"] = worst[key]
-            table["nonlinear.vs_shooting"] = m["pinn"] / m["shooting"]
-            pinn = {r["seed"]: r["mse"] for r in payload["rows"] if r["method"] == "pinn"}
-            shot = {r["seed"]: r["mse"] for r in payload["rows"] if r["method"] == "shooting"}
-            ratios = [pinn[seed] / shot[seed] for seed in pinn]
-            table["nonlinear.pinn_wins"] = sum(r < 1 for r in ratios)
-            table["nonlinear.ratio_min"], table["nonlinear.ratio_max"] = min(ratios), max(ratios)
-            table["nonlinear.vs_zero"] = m["zero"] / m["pinn"]
-            table["nonlinear.linear_vs_pinn"] = m["linear_ls"] / m["pinn"]
-            table["nonlinear.linear_vs_zero"] = m["linear_ls"] / m["zero"]
-        elif name == "nonlinear_sweep":
-            walk("sweep.floor", payload["floors"])
-            for beta in {r["beta"] for r in payload["rows"]}:
-                for method in {r["method"] for r in payload["rows"]}:
-                    values = [r["mse"] for r in payload["rows"] if r["beta"] == beta and r["method"] == method]
-                    table[f"sweep.{beta:g}.{method}"] = statistics.median(values)
-                    table[f"sweep.{beta:g}.{method}.max"] = max(values)
-                for method in ("pinn", "pinn_scaled"):
-                    for key in ("physics_loss", "dense_residual", "data_loss"):
-                        values = [r[key] for r in payload["rows"] if r["beta"] == beta and r["method"] == method]
-                        table[f"sweep.{beta:g}.{method}.{key}"] = statistics.median(values)
-        elif name == "inverse":
-            for noise in {r["noise"] for r in payload}:
-                for key in ("c", "k", "mse"):
-                    values = [r[key] for r in payload if r["noise"] == noise]
-                    table[f"inverse.{noise}.{key}.min"] = min(values)
-                    table[f"inverse.{noise}.{key}.max"] = max(values)
-                    table[f"inverse.{noise}.{key}"] = statistics.median(values)
-        elif name == "nonlinear_inverse":
-            walk("findlaw", {k: v for k, v in payload.items() if k != "rows"})
-            rows, slope = payload["rows"], payload["slope"]
-            for row in rows:
-                row = dict(row, combo=row["k"] + slope * row["beta"])
-                for key in ("c", "k", "beta", "mse", "combo"):
-                    name_key = f"findlaw.{row['method']}.{row['noise']}.{key}"
-                    table[f"{name_key}.min"] = min(table.get(f"{name_key}.min", row[key]), row[key])
-                    table[f"{name_key}.max"] = max(table.get(f"{name_key}.max", row[key]), row[key])
-            table["findlaw.truth_combo"] = 225.0 + slope * 300.0
+        if name in EXTRACTORS:
+            EXTRACTORS[name](table, payload)
         else:
-            rows = payload["rows"] if isinstance(payload, dict) else payload
-            short = name.replace("ablation_", "")
-            for setting in {r["setting"] for r in rows}:
-                for key in ("mse", "classical", "data_loss", "physics_loss", "dense_residual", "seconds"):
-                    values = [r[key] for r in rows if r["setting"] == setting]
-                    table[f"{short}.{setting}.{key}"] = statistics.median(values)
-                    table[f"{short}.{setting}.{key}.max"] = max(values)
-                    table[f"{short}.{setting}.{key}.min"] = min(values)
+            _ablation(table, name, payload)
     if "sweep.100.linear_ls" in table:
         table["sweep_lin_100"] = table["sweep.100.linear_ls"] / table["sweep.100.shooting"]
     if "headline" in results and "nonlinear" in results:

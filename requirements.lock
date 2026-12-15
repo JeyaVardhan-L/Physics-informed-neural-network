@@ -1,0 +1,9 @@
+# Versions the test suite was last run against (Windows 11, Python 3.14, CPU only).
+# The audit of 2026-12-14 re-ran experiments.headline.job("pinn", 0) with torch 2.15.0 and
+# numpy 2.5.5 and matched the recorded seed-0 error to 15 digits. The older results/*.json
+# files carry no environment record; new runs write one to results/meta/.
+# For CPU-only torch: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+numpy==2.5.5
+pytest==9.2.0
+ruff==0.17.7
