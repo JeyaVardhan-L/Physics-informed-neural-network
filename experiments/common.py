@@ -2,6 +2,8 @@
 
 import json
 import os
+import platform
+import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -48,6 +50,34 @@ def save(name, payload):
     path = RESULTS / f"{name}.json"
     path.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8", newline="\n")
     print("wrote", path.name)
+    _save_environment(name)
+
+
+def _save_environment(name):
+    """Record what produced results/<name>.json, next to it, in results/meta/.
+
+    Kept apart from the results themselves so the guide builder reads them unchanged.
+    """
+    import torch
+
+    def git(*args):
+        try:
+            return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None
+
+    meta = {
+        "torch": torch.__version__,
+        "numpy": np.__version__,
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "commit": git("rev-parse", "HEAD"),
+        "uncommitted_changes": bool(git("status", "--porcelain")),
+    }
+    folder = RESULTS / "meta"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{name}.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 def median(rows, key="mse", **match):
